@@ -1,12 +1,123 @@
 local logger     = require("logger")
 local millennium = require("millennium")
 local http       = require("http")
-local cjson      = require("json")
+local cjson      = require("json") -- for encode only; see "Reading JSON"
 local fs         = require("fs")
 local utils      = require("utils")
 
-local VERSION = "1.9.3" -- keep in step with plugin.json and installer/setup.iss
+local VERSION = "2.0.1" -- keep in step with plugin.json and installer/setup.iss
 local REPO = "Ab0Majed/steam-sar-price"
+
+-- Reading JSON -------------------------------------------------------------------------------------
+-- In Millennium's Windows runtime an error raised by Lua or by a native module (bad JSON included)
+-- ends the whole plugin process, pcall or not. So this file never relies on pcall: text that may be
+-- wrong is read here, where wrong text gives nil, and every value is checked before it is used.
+
+local ESCAPES = { ['"'] = '"', ["\\"] = "\\", ["/"] = "/", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
+
+local function utf8_char(c)
+    if c < 0x80 then return string.char(c) end
+    if c < 0x800 then return string.char(0xC0 + math.floor(c / 0x40), 0x80 + c % 0x40) end
+    if c < 0x10000 then
+        return string.char(0xE0 + math.floor(c / 0x1000), 0x80 + math.floor(c / 0x40) % 0x40, 0x80 + c % 0x40)
+    end
+    return string.char(0xF0 + math.floor(c / 0x40000), 0x80 + math.floor(c / 0x1000) % 0x40,
+        0x80 + math.floor(c / 0x40) % 0x40, 0x80 + c % 0x40)
+end
+
+-- `at` is just after the opening quote. Returns the string and the position after the closing one.
+local function read_string(s, at)
+    local out = {}
+    while true do
+        local stop = s:find('["\\]', at)
+        if not stop then return nil end
+        out[#out + 1] = s:sub(at, stop - 1)
+        if s:sub(stop, stop) == '"' then return table.concat(out), stop + 1 end
+        local e = s:sub(stop + 1, stop + 1)
+        at = stop + 2
+        if e == "u" then
+            local hex = s:match("^%x%x%x%x", at)
+            if not hex then return nil end
+            local code = tonumber(hex, 16)
+            at = at + 4
+            if code >= 0xD800 and code <= 0xDBFF then -- first half of a pair
+                local low = s:match("^\\u([dD][c-fC-F]%x%x)", at)
+                if low then
+                    code = 0x10000 + (code - 0xD800) * 0x400 + tonumber(low, 16) - 0xDC00
+                    at = at + 6
+                end
+            end
+            if code >= 0xD800 and code <= 0xDFFF then code = 0xFFFD end
+            out[#out + 1] = utf8_char(code)
+        elseif ESCAPES[e] then
+            out[#out + 1] = ESCAPES[e]
+        else
+            return nil
+        end
+    end
+end
+
+-- Returns the value and the position after it, or nil and nil. JSON's null comes back as false.
+local function read_value(s, at, depth)
+    at = s:find("[^ \t\r\n]", at)
+    if not at or depth > 60 then return nil end
+    local c = s:sub(at, at)
+    if c == '"' then return read_string(s, at + 1) end
+    if c == "{" or c == "[" then
+        local out, close, n = {}, c == "{" and "}" or "]", 0
+        at = s:find("[^ \t\r\n]", at + 1)
+        if not at then return nil end
+        if s:sub(at, at) == close then return out, at + 1 end
+        while true do
+            local key
+            if c == "{" then
+                at = s:find("[^ \t\r\n]", at)
+                if not at or s:sub(at, at) ~= '"' then return nil end
+                key, at = read_string(s, at + 1)
+                at = at and s:match("^[ \t\r\n]*:()", at)
+                if not at then return nil end
+            else
+                n = n + 1
+                key = n
+            end
+            local value
+            value, at = read_value(s, at, depth + 1)
+            if not at then return nil end
+            out[key] = value
+            local mark, after = s:match("^[ \t\r\n]*([,%]}])()", at)
+            if mark == close then return out, after end
+            if mark ~= "," then return nil end
+            at = after
+        end
+    end
+    if s:sub(at, at + 3) == "true" then return true, at + 4 end
+    if s:sub(at, at + 4) == "false" then return false, at + 5 end
+    if s:sub(at, at + 3) == "null" then return false, at + 4 end
+    local digits = s:match("^%-?%d+%.?%d*[eE]?[+-]?%d*", at)
+    local number = digits and tonumber(digits)
+    if not number or number ~= number or number >= 1e300 or number <= -1e300 then return nil end
+    return number, at + #digits
+end
+
+--- The table in this JSON text, or nil when it is anything else.
+local function decode(text)
+    if type(text) ~= "string" then return nil end
+    local value, after = read_value(text, 1, 0)
+    if type(value) ~= "table" or not after or text:find("[^ \t\r\n]", after) then return nil end
+    return value
+end
+
+local function table_or(value, other)
+    if type(value) == "table" then return value end
+    return other
+end
+
+--- At most `max` bytes, never ending in the middle of a letter.
+local function shorten(s, max)
+    if #s <= max then return s end
+    while max > 0 and s:byte(max + 1) >= 0x80 and s:byte(max + 1) < 0xC0 do max = max - 1 end
+    return s:sub(1, max)
+end
 
 local MAX_AGE = 6 * 60 * 60 -- refresh rates every 6 hours
 
@@ -26,13 +137,13 @@ local function fetch(source)
     if not res or res.status ~= 200 then
         return nil, err or (res and "HTTP " .. tostring(res.status))
     end
-    local ok, data = pcall(cjson.decode, res.body)
-    local table_ = ok and type(data) == "table" and source.pick(data)
+    local data = decode(res.body)
+    local table_ = data and source.pick(data)
     if type(table_) ~= "table" then return nil, "unexpected response" end
 
     local rates = {}
     for code, v in pairs(table_) do
-        if #code == 3 and type(v) == "number" and v > 0 then rates[code:upper()] = v end
+        if type(code) == "string" and #code == 3 and type(v) == "number" and v > 1e-12 and v < 1e12 then rates[code:upper()] = v end
     end
     if not rates.INR then return nil, "INR missing" end
     return rates
@@ -94,8 +205,8 @@ local family = nil -- JSON string from the Steam client's library: {"total":n,"a
 ---@param data string
 ---@return boolean
 function setFamily(data)
-    local ok, list = pcall(cjson.decode, data)
-    if not ok or type(list) ~= "table" or type(list.apps) ~= "table" then return false end
+    local list = decode(data)
+    if not list or type(list.apps) ~= "table" then return false end
     local count = 0
     for _ in pairs(list.apps) do count = count + 1 end
     logger:info(string.format("family list: %d shared games out of %d in the library", count, tonumber(list.total) or 0))
@@ -114,6 +225,43 @@ function getFamily()
     return family or ""
 end
 
+-- The exchange rates as a table, empty when there are none right now.
+local function rates_table()
+    local saved = decode(getRates())
+    local rates = {}
+    for code, v in pairs(table_or(saved and saved.rates, {})) do
+        if type(v) == "number" and v > 0 then rates[code] = v end
+    end
+    return rates
+end
+
+-- appdetails answer for these games: { [appid] = { price_overview or false } }, or nil when it failed.
+-- While a request is on its way Millennium may run other functions of this file, so anything read
+-- before calling this must be looked up again afterwards.
+local function fetch_prices(cc, ids)
+    local res = http.get("https://store.steampowered.com/api/appdetails?filters=price_overview&cc=" .. cc .. "&appids=" .. table.concat(ids, ","), { timeout = 10 })
+    local data = res and res.status == 200 and decode(res.body)
+    if not data then return nil end
+    local out = {}
+    for _, id in ipairs(ids) do
+        local app = data[id]
+        if type(app) == "table" then
+            local info = table_or(table_or(app.data, {}).price_overview, nil)
+            if info and type(info.final) == "number" and type(info.currency) == "string" then
+                out[id] = { off = type(info.discount_percent) == "number" and info.discount_percent or 0, final = info.final, currency = info.currency }
+            else
+                out[id] = false -- free, or not sold here
+            end
+        end
+    end
+    return out
+end
+
+local function convert(info, to, rates)
+    if not rates[info.currency] or not rates[to] then return nil end
+    return info.final / 100 / rates[info.currency] * rates[to]
+end
+
 -- Price alerts -------------------------------------------------------------------------------------
 -- alerts[appid] = { name, to, cc, hit, price, off, pct | target }
 --   pct:    warn when Steam's discount is at least this many percent
@@ -128,8 +276,15 @@ local queue = {} -- notifications waiting for the Steam client to show them
 
 local function load_alerts()
     if alerts then return alerts end
-    local ok, saved = pcall(cjson.decode, millennium.config.get("alerts") or "{}")
-    alerts = ok and type(saved) == "table" and saved or {}
+    alerts = {}
+    for id, a in pairs(decode(millennium.config.get("alerts")) or {}) do
+        if type(id) == "string" and id:match("^%d+$") and type(a) == "table" and type(a.name) == "string"
+            and type(a.to) == "string" and type(a.cc) == "string"
+            and (type(a.pct) == "number" or type(a.target) == "number") then
+            if type(a.pct) ~= "number" then a.pct = nil end
+            alerts[id] = a
+        end
+    end
     return alerts
 end
 
@@ -138,27 +293,20 @@ local function store_alerts()
 end
 
 local function check_region(cc, ids, rates)
-    local url = "https://store.steampowered.com/api/appdetails?filters=price_overview&cc=" .. cc .. "&appids=" .. table.concat(ids, ",")
-    local res = http.get(url, { timeout = 10 })
-    if not res or res.status ~= 200 then return false end
-    local ok, data = pcall(cjson.decode, res.body)
-    if not ok or type(data) ~= "table" then return false end
+    local prices = fetch_prices(cc, ids)
+    if not prices then return false end
 
     for _, id in ipairs(ids) do
-        local alert, app = alerts[id], data[id]
-        local info = type(app) == "table" and type(app.data) == "table" and app.data.price_overview
-        if type(info) == "table" and type(info.final) == "number" then
-            local off = tonumber(info.discount_percent) or 0
-            local price = nil
-            if rates[info.currency] and rates[alert.to] then
-                price = info.final / 100 / rates[info.currency] * rates[alert.to]
-            end
+        local alert, info = alerts[id], prices[id]
+        if alert and info then
+            local off = info.off
+            local price = convert(info, alert.to, rates)
             alert.price, alert.off = price, off
             local reached
             if alert.pct then
                 reached = off >= alert.pct
             elseif price then
-                reached = price <= alert.target
+                reached = type(alert.target) == "number" and price <= alert.target
             else
                 reached = alert.hit -- no exchange rate right now: leave it as it was
             end
@@ -184,8 +332,7 @@ local function check_alerts()
         ids[#ids + 1] = id
     end
     if next(regions) == nil then return true end
-    local ok, decoded = pcall(cjson.decode, getRates())
-    local rates = ok and type(decoded) == "table" and type(decoded.rates) == "table" and decoded.rates or {}
+    local rates = rates_table()
 
     local all_ok = next(rates) ~= nil -- discount alerts work without exchange rates; price alerts need a retry
     for cc, ids in pairs(regions) do
@@ -197,6 +344,187 @@ local function check_alerts()
     end
     store_alerts()
     return all_ok
+end
+
+-- Wishlist alert ----------------------------------------------------------------------------------
+-- One discount percentage for the whole wishlist. The store page hands over the wishlist's app ids.
+-- wish = { pct (0 = off), to, cc, ids = {"10", ..}, hits = { [appid] = { name, off, price, told } } }
+-- A game in `hits` is announced once (told); it leaves the list once its offer ends, so the next one counts.
+-- One request (100 games) per call, so a long wishlist never holds the page up.
+
+local WISH_BATCH = 100
+local WISH_MAX = 3000
+local wish = nil
+local next_wish = 0
+local sweep = nil -- { at = index of the next game, rates, failed = bool } while running
+
+local function load_wish()
+    if wish then return wish end
+    local saved = decode(millennium.config.get("wish")) or {}
+    wish = { pct = 0, to = "SAR", cc = "in", ids = {}, hits = {} }
+    if type(saved.pct) == "number" and type(saved.to) == "string" and type(saved.cc) == "string" then
+        wish.pct, wish.to, wish.cc = saved.pct, saved.to, saved.cc
+    end
+    for _, id in ipairs(table_or(saved.ids, {})) do
+        if type(id) == "string" and id:match("^%d+$") then wish.ids[#wish.ids + 1] = id end
+    end
+    for id, hit in pairs(table_or(saved.hits, {})) do
+        if type(id) == "string" and id:match("^%d+$") and type(hit) == "table" and type(hit.off) == "number" then
+            wish.hits[id] = { off = hit.off, name = type(hit.name) == "string" and hit.name or nil,
+                price = type(hit.price) == "number" and hit.price or nil, told = hit.told == true }
+        end
+    end
+    return wish
+end
+
+local function store_wish()
+    millennium.config.set("wish", cjson.encode(wish))
+end
+
+local function restart_sweep()
+    sweep, next_wish = nil, 0
+end
+
+local function escape(s)
+    return (s:gsub("[^%w%-_%.~]", function(c) return string.format("%%%02X", c:byte()) end))
+end
+
+-- Fills in the names of these games. A game keeps its number as a name if Steam doesn't answer.
+local function name_games(ids)
+    for first = 1, #ids, 50 do
+        local part = {}
+        for i = first, math.min(first + 49, #ids) do part[#part + 1] = '{"appid":' .. ids[i] .. "}" end
+        local input = '{"ids":[' .. table.concat(part, ",") .. '],"context":{"language":"english","country_code":"'
+            .. wish.cc:upper() .. '"},"data_request":{}}'
+        local res = http.get("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=" .. escape(input), { timeout = 10 })
+        local data = res and res.status == 200 and decode(res.body) or {}
+        for _, item in ipairs(table_or(table_or(data.response, {}).store_items, {})) do
+            local hit = type(item) == "table" and type(item.appid) == "number" and wish.hits[string.format("%.0f", item.appid)]
+            if hit and type(item.name) == "string" and item.name ~= "" then hit.name = item.name end
+        end
+    end
+end
+
+local function finish_sweep()
+    local missing = {}
+    for id, hit in pairs(wish.hits) do
+        if not hit.name then missing[#missing + 1] = id end
+    end
+    local mine = sweep
+    if #missing > 0 then name_games(missing) end
+    if sweep ~= mine then return end -- the settings changed meanwhile: a new check is due
+
+    local new = {}
+    for id, hit in pairs(wish.hits) do
+        if not hit.told then
+            hit.told = true
+            new[#new + 1] = id
+        end
+    end
+    table.sort(new, function(a, b)
+        local x, y = wish.hits[a], wish.hits[b]
+        if x.off ~= y.off then return x.off > y.off end
+        return tonumber(a) < tonumber(b)
+    end)
+    if #new > 0 then
+        local first = wish.hits[new[1]]
+        local names = {}
+        for i = 1, math.min(3, #new) do names[i] = wish.hits[new[i]].name or ("App " .. new[i]) end
+        queue[#queue + 1] = { id = new[1], name = names[1], names = names, price = first.price, off = first.off, to = wish.to, wish = #new }
+        logger:info("wishlist: " .. #new .. " new games reached " .. wish.pct .. "%")
+    end
+    wish.checked = os.time()
+    next_wish = os.time() + (sweep.failed and RETRY_AFTER or CHECK_EVERY)
+    sweep = nil
+    store_wish()
+end
+
+local function sweep_step()
+    if not sweep then
+        local rates = rates_table()
+        sweep = { at = 1, failed = false, rates = rates }
+    end
+    local mine = sweep
+    local own, ids = load_alerts(), {}
+    while sweep.at <= #wish.ids and #ids < WISH_BATCH do
+        local id = wish.ids[sweep.at]
+        sweep.at = sweep.at + 1
+        if own[id] then wish.hits[id] = nil -- it has an alert of its own, which decides
+        else ids[#ids + 1] = id end
+    end
+    if #ids > 0 then
+        local prices = fetch_prices(wish.cc, ids)
+        if sweep ~= mine then return end -- the settings changed meanwhile: a new check is due
+        if not prices then sweep.failed = true end -- leave these games as they were and try again soon
+        for _, id in ipairs(prices and ids or {}) do
+            local info = prices[id]
+            if info and info.off >= wish.pct then
+                local hit = wish.hits[id]
+                if not hit then
+                    hit = {}
+                    wish.hits[id] = hit
+                end
+                hit.off, hit.price = info.off, convert(info, wish.to, sweep.rates)
+            elseif info ~= nil then
+                wish.hits[id] = nil
+            end
+        end
+    end
+    if sweep.at > #wish.ids then finish_sweep() end
+end
+
+---@ffi
+--- {"pct":75,"to":"SAR","count":43,"checking":bool,"hits":{"appid":{"name","off","price"}}}
+---@return string
+function getWish()
+    load_wish()
+    return cjson.encode({ pct = wish.pct, to = wish.to or "SAR", count = #wish.ids, hits = wish.hits,
+        checking = wish.pct > 0 and #wish.ids > 0 and (sweep ~= nil or next_wish == 0) })
+end
+
+---@ffi
+---@param data string {"pct":0..100,"to":"SAR","cc":"in"}; pct 0 turns the alert off
+---@return boolean
+function saveWish(data)
+    local new = decode(data)
+    if not new then return false end
+    local pct = new.pct
+    if type(pct) ~= "number" or pct < 0 or pct > 100 or type(new.to) ~= "string" or not new.to:match("^%u%u%u$")
+        or type(new.cc) ~= "string" or not new.cc:match("^%l%l$") then return false end
+    load_wish()
+    if wish.pct == pct and wish.to == new.to and wish.cc == new.cc then return true end
+    wish.pct, wish.to, wish.cc = pct, new.to, new.cc
+    if pct == 0 then wish.hits = {} end
+    restart_sweep()
+    store_wish()
+    return true
+end
+
+---@ffi
+---@param data string {"ids":["10",..]}
+---@return boolean
+function setWishlist(data)
+    local new = decode(data)
+    if not new or type(new.ids) ~= "table" then return false end
+    load_wish()
+    local ids, seen, had, changed = {}, {}, {}, false
+    for _, id in ipairs(wish.ids) do had[id] = true end
+    for _, id in ipairs(new.ids) do
+        id = tostring(id)
+        if #ids < WISH_MAX and #id <= 10 and id:match("^%d+$") and not seen[id] then
+            seen[id] = true
+            ids[#ids + 1] = id
+            if not had[id] then changed = true end
+        end
+    end
+    if not changed and #ids == #wish.ids then return true end
+    for id in pairs(wish.hits) do
+        if not seen[id] then wish.hits[id] = nil end
+    end
+    wish.ids = ids
+    restart_sweep()
+    store_wish()
+    return true
 end
 
 -- Update check ------------------------------------------------------------------------------------
@@ -230,8 +558,8 @@ end
 local function check_update()
     local body = get("https://api.github.com/repos/" .. REPO .. "/releases/latest")
     if not body then return false end
-    local ok, data = pcall(cjson.decode, body)
-    local tag = ok and type(data) == "table" and type(data.tag_name) == "string" and data.tag_name or ""
+    local data = decode(body)
+    local tag = data and type(data.tag_name) == "string" and data.tag_name or ""
     local version = tag:match("^v?(%d+%.%d+%.%d+)$")
     if not version or not is_newer(version, VERSION) then
         newer, newer_tag = "", ""
@@ -254,8 +582,7 @@ local UPDATE_FILES = {
 }
 
 local function read_manifest(text)
-    local ok, m = pcall(cjson.decode, text or "")
-    return ok and type(m) == "table" and m or {}
+    return decode(text) or {}
 end
 
 --- Downloads and checks everything first, and only then touches the disk. Returns nil, or what went wrong.
@@ -296,11 +623,7 @@ end
 ---@return string
 function installUpdate()
     if installed ~= "" then return "" end
-    local ok, problem = pcall(install_update)
-    if not ok then
-        logger:error("update failed: " .. tostring(problem))
-        return "صار خطأ وقت التحديث"
-    end
+    local problem = install_update()
     if problem then
         logger:warn("update to " .. newer .. " not installed")
         return problem
@@ -332,16 +655,16 @@ function pollAlerts()
     local now = os.time()
     if now >= next_check then
         next_check = now + CHECK_EVERY
-        local ok, done = pcall(check_alerts)
-        if not ok or not done then
+        if not check_alerts() then
             next_check = now + RETRY_AFTER
-            logger:warn("price check failed: " .. tostring(ok and "network" or done))
+            logger:warn("price check failed, trying again in 5 minutes")
         end
     end
+    load_wish()
+    if wish.pct > 0 and #wish.ids > 0 and (sweep or now >= next_wish) then sweep_step() end
     if installed == "" and now >= next_update_check then
         next_update_check = now + 6 * 60 * 60
-        local ok, done = pcall(check_update)
-        if not ok or not done then next_update_check = now + 60 * 60 end
+        if not check_update() then next_update_check = now + 60 * 60 end
     end
     if #queue == 0 then return "" end
     local out = cjson.encode(queue)
@@ -359,20 +682,20 @@ end
 ---@param data string
 ---@return boolean
 function saveAlert(data)
-    local ok, a = pcall(cjson.decode, data)
-    if not ok or type(a) ~= "table" then return false end
+    local a = decode(data)
+    if not a then return false end
     if type(a.id) ~= "string" or not a.id:match("^%d+$") or type(a.name) ~= "string" then return false end
     local pct, target = nil, nil
     if type(a.pct) == "number" then
         if not (a.pct >= 1 and a.pct <= 100) then return false end
         pct = a.pct
-    elseif type(a.target) == "number" and a.target > 0 then
+    elseif type(a.target) == "number" and a.target > 0 and a.target < 1e9 then
         target = a.target
     else
         return false
     end
     if type(a.to) ~= "string" or not a.to:match("^%u%u%u$") or type(a.cc) ~= "string" or not a.cc:match("^%l%l$") then return false end
-    load_alerts()[a.id] = { name = a.name:sub(1, 200), pct = pct, target = target, to = a.to, cc = a.cc, hit = false }
+    load_alerts()[a.id] = { name = shorten(a.name, 200), pct = pct, target = target, to = a.to, cc = a.cc, hit = false }
     store_alerts()
     next_check = 0 -- check right away: it may already be cheap enough
     return true
@@ -391,8 +714,8 @@ end
 ---@param data string
 ---@return boolean
 function testAlert(data)
-    local ok, a = pcall(cjson.decode, data)
-    if not ok or type(a) ~= "table" then return false end
+    local a = decode(data)
+    if not a then return false end
     queue[#queue + 1] = { id = tostring(a.id), name = tostring(a.name), price = 0, to = "SAR", test = true }
     return true
 end

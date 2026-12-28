@@ -2,7 +2,7 @@ import { callable, toaster } from '@steambrew/client';
 import { format } from '../webkit/prices';
 import { reply } from '../webkit/reply';
 
-type Notice = { id: string; name: string; price?: number; to: string; off?: number; test?: boolean; update?: string; restart?: boolean };
+type Notice = { id: string; name: string; price?: number; to: string; off?: number; test?: boolean; update?: string; restart?: boolean; wish?: number; names?: string[] };
 
 const pollAlerts = callable<[], string>('pollAlerts');
 
@@ -49,8 +49,19 @@ async function show(n: Notice) {
 		});
 		return;
 	}
+	if (n.wish && n.wish > 1) {
+		const more = n.wish - n.names!.length;
+		toaster.toast({
+			title: `${n.wish} من ألعاب أمنياتك وصلت خصمك 🔔`,
+			body: n.names!.join('، ') + (more > 0 ? ` و${more} غيرها` : ''),
+			duration: 15_000,
+			playSound: !played,
+			onClick: () => client.URL.ExecuteSteamURL('steam://openurl/https://store.steampowered.com/#sar-wish'),
+		});
+		return;
+	}
 	toaster.toast({
-		title: n.test ? 'تجربة التنبيه' : 'وصل العرض اللي تبيه! 🔔',
+		title: n.test ? 'تجربة التنبيه' : n.wish ? 'لعبة من أمنياتك وصلت خصمك 🔔' : 'وصل العرض اللي تبيه! 🔔',
 		body: n.test ? `كذا بيوصلك تنبيه ${n.name}` : describe(n),
 		duration: 15_000,
 		playSound: !played, // Steam's own sound is the fallback

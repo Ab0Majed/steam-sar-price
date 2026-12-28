@@ -1,5 +1,5 @@
 ﻿; SAR Price + Family - Inno Setup 6
-#define Ver "1.9.3"
+#define Ver "2.0.1"
 
 [Setup]
 AppId=SarPriceSteam

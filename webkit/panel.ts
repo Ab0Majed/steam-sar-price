@@ -1,6 +1,7 @@
 import { REGIONS, TARGETS } from './currencies';
 import { format, type Rates } from './prices';
 import { describeAlert, type Alerts } from './alerts';
+import { WISH_CSS } from './wishlist';
 
 export type Settings = { region: string; to: string; hide: boolean; only: boolean }; // region = index into REGIONS, by country name
 
@@ -31,8 +32,9 @@ button[aria-pressed=true]{background:#1a7f5a;color:#fff}
 #h[aria-pressed=true] .slash{display:inline}
 svg{transition:transform .2s}
 button[aria-expanded=true] svg{transform:rotate(180deg)}
-.panel{width:270px;padding:16px;border:1px solid #ffffff1f;border-radius:8px;background:#1b2838;color:#dfe6ec;box-shadow:0 10px 30px #000a;font-size:13px}
+.panel{width:270px;max-height:calc(100vh - 90px);overflow:auto;padding:16px;border:1px solid #ffffff1f;border-radius:8px;background:#1b2838;color:#dfe6ec;box-shadow:0 10px 30px #000a;font-size:13px}
 .panel[hidden]{display:none}
+${WISH_CSS}
 label{display:block;margin-bottom:12px;color:#a9b8c4}
 select{display:block;width:100%;margin-top:5px;padding:9px 10px;border:1px solid #ffffff1f;border-radius:5px;background:#101822;color:#fff;font-size:14px;direction:rtl}
 label.check{display:flex;align-items:center;gap:9px;color:#dfe6ec;font-size:14px;cursor:pointer}
@@ -67,13 +69,14 @@ export function mountPanel(settings: Settings, onChange: (s: Settings) => void) 
 <label>دولة حسابك في ستيم<select id="from">${options(REGIONS.map(([n, c]) => [n, `${n} — ${c}`]), settings.region)}</select></label>
 <label>اعرض السعر بعملة<select id="to">${options(Object.entries(TARGETS).map(([c, [n]]) => [c, `${n} — ${c}`]), settings.to)}</select></label>
 <label class="check"><input type="checkbox" id="only"${settings.only ? ' checked' : ''}>اعرض عملتي بس، وأخفِ سعر ستيم</label>
-<div class="rate" id="rate">جاري جلب سعر الصرف…</div><div class="family" id="family">الفاملي: جاري الجلب…</div><div class="alerts" id="alerts"></div><div id="update" hidden><button class="update" id="go"></button><div class="family" id="gonote"></div></div><div class="ver" id="ver"></div></div>
+<div class="rate" id="rate">جاري جلب سعر الصرف…</div><div class="family" id="family">الفاملي: جاري الجلب…</div><div class="wish" id="wish"></div><div class="alerts" id="alerts"></div><div id="update" hidden><button class="update" id="go"></button><div class="family" id="gonote"></div></div><div class="ver" id="ver"></div></div>
 <div class="bar"><button id="b" aria-expanded="false" aria-controls="p" aria-label="إعدادات تحويل العملة" title="تحويل العملة"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 9 6.5l5 5"/></svg></button><button id="h" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg><i id="n"></i></button></div></div>`;
 	const $ = <T extends HTMLElement>(id: string) => root.getElementById(id) as T;
-	let onOpen = () => {};
+	const onOpen: (() => void)[] = [];
 	const toggle = (open: boolean) => {
-		if (open && $('p').hidden) onOpen();
+		const opening = open && $('p').hidden;
 		$('p').hidden = !open;
+		if (opening) onOpen.forEach((run) => run());
 		$('b').setAttribute('aria-expanded', String(open));
 	};
 	$('b').onclick = () => toggle($('p').hidden);
@@ -176,13 +179,13 @@ export function mountPanel(settings: Settings, onChange: (s: Settings) => void) 
 			note.replaceChildren(`${problem}. `, link);
 		};
 	};
-	// The update notification opens the store at this address.
-	const openForUpdate = () => {
-		if (location.hash !== '#sar-update') return;
+	// Our notifications open the store at one of these addresses.
+	const openFromNotice = () => {
+		if (location.hash !== '#sar-update' && location.hash !== '#sar-wish') return;
 		history.replaceState(history.state, '', location.pathname + location.search); // so a second click works too
 		toggle(true);
 	};
-	openForUpdate();
-	window.addEventListener('hashchange', openForUpdate);
-	return { showRate, showFamily, showAlerts, showHidden, showUpdate, onOpen: (run: () => void) => void (onOpen = run) };
+	openFromNotice();
+	window.addEventListener('hashchange', openFromNotice);
+	return { showRate, showFamily, showAlerts, showHidden, showUpdate, onOpen: (run: () => void) => void onOpen.push(run), isOpen: () => !$('p').hidden, wishBox: $('wish') };
 }

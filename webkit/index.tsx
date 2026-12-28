@@ -2,6 +2,7 @@ import { callable } from '@steambrew/webkit';
 import { start } from './run';
 import { familyIdOf, loadFamily } from './family';
 import { startAlerts } from './alerts';
+import { startWishlist } from './wishlist';
 import { cleanSettings, countryOf, currencyOf, mountPanel } from './panel';
 import type { Rates } from './prices';
 import { reply } from './reply';
@@ -31,9 +32,11 @@ export default async function WebkitMain() {
 			? mountPanel(settings, (next) => {
 					settings = next;
 					apply();
+					wishChanged();
 					saveSettings({ hide: next.hide, only: next.only, region: next.region, to: next.to }).catch((e: unknown) => console.error('[SAR Price] save failed', e));
 				})
 			: null;
+	let wishChanged = () => {};
 	const apply = () => {
 		ui.setHide(settings.hide);
 		if (rates) ui.setRates(rates, currencyOf(settings.region), settings.to, settings.only);
@@ -63,6 +66,9 @@ export default async function WebkitMain() {
 				.catch((e) => console.error('[SAR Price] update check failed', e));
 		refreshUpdate();
 		panel.onOpen(refreshUpdate);
+		const wishlist = startWishlist(panel.wishBox, () => ({ to: settings.to, cc: countryOf(settings.region) }), panel.isOpen);
+		panel.onOpen(wishlist.refresh);
+		wishChanged = wishlist.settingsChanged;
 		const alerts = startAlerts(() => ({ to: settings.to, cc: countryOf(settings.region) }), panel.showAlerts);
 		if (location.hostname === 'store.steampowered.com') {
 			onScan = () => {
