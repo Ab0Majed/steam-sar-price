@@ -1,5 +1,6 @@
 import { callable, toaster } from '@steambrew/client';
 import { format } from '../webkit/prices';
+import { reply } from '../webkit/reply';
 
 type Notice = { id: string; name: string; price?: number; to: string; off?: number; test?: boolean; update?: string; restart?: boolean };
 
@@ -61,8 +62,7 @@ async function show(n: Notice) {
 export function watchAlerts() {
 	const tick = async () => {
 		try {
-			const raw = await pollAlerts();
-			for (const n of raw ? (JSON.parse(raw) as Notice[]) : []) await show(n);
+			for (const n of reply<Notice[] | ''>(await pollAlerts()) || []) await show(n);
 		} catch (e) {
 			console.error('[SAR Price] alerts failed', e);
 		}

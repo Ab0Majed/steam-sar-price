@@ -1,4 +1,5 @@
 import { callable } from '@steambrew/client';
+import { reply } from '../webkit/reply';
 
 const setFamily = callable<[{ data: string }], boolean>('setFamily');
 
@@ -31,7 +32,7 @@ export function watchFamily() {
 			settled = lib.total > 0 && lib.total === lastTotal;
 			lastTotal = lib.total;
 			const data = JSON.stringify(lib);
-			if (settled && data !== sent && (await setFamily({ data }))) sent = data;
+			if (settled && data !== sent && reply(await setFamily({ data })) === true) sent = data;
 		} catch (e) {
 			console.error('[SAR Price] family list failed', e);
 		}

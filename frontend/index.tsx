@@ -1,5 +1,6 @@
 import { callable, definePlugin, Field } from '@steambrew/client';
 import { watchAlerts } from './alerts';
+import { reply } from '../webkit/reply';
 import { watchFamily } from './family';
 
 const { useEffect, useState } = window.SP_REACT;
@@ -9,9 +10,10 @@ const Settings = () => {
 	const [text, setText] = useState('...');
 	useEffect(() => {
 		getRates()
-			.then((raw: string) => {
-				if (!raw) return setText('تعذر جلب سعر الصرف، تأكد من الإنترنت');
-				const { at, rates } = JSON.parse(raw);
+			.then((raw) => {
+				const data = reply(raw);
+				if (!data?.rates) return setText('تعذر جلب سعر الصرف، تأكد من الإنترنت');
+				const { at, rates } = data;
 				setText(`100 ₹ = ${(100 / rates.INR).toFixed(2)} ر.س  (${new Date(at * 1000).toLocaleString()})`);
 			})
 			.catch(() => setText('تعذر جلب سعر الصرف'));

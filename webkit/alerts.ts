@@ -2,6 +2,7 @@ import { callable } from '@steambrew/webkit';
 import { TARGETS } from './currencies';
 import { appIdOf } from './family';
 import { format } from './prices';
+import { reply } from './reply';
 
 /** pct: at least this much discount. target: at most this price. An alert has one of the two. */
 export type Alert = { name: string; pct?: number; target?: number; to: string; cc: string; hit: boolean; price?: number; off?: number };
@@ -42,7 +43,7 @@ export function startAlerts(where: () => { to: string; cc: string }, showList: (
 
 	const refresh = async () => {
 		try {
-			alerts = JSON.parse((await getAlerts()) || '{}');
+			alerts = reply<Alerts>(await getAlerts()) || {};
 		} catch (e) {
 			console.error('[SAR Price] alerts failed', e);
 		}
@@ -114,7 +115,7 @@ export function startAlerts(where: () => { to: string; cc: string }, showList: (
 				if (pct && !(value >= 1 && value <= 100)) return say('اكتب نسبة من 1 إلى 100، مثل 75', true);
 				if (!(value > 0)) return say('اكتب رقم صحيح، مثل 50', true);
 				const data = JSON.stringify({ id, name, to, cc: where().cc, ...(pct ? { pct: value } : { target: value }) });
-				if (!(await saveAlert({ data }).catch(() => false))) return say('ما انحفظ التنبيه، جرّب مرة ثانية', true);
+				if (reply(await saveAlert({ data }).catch(() => false)) !== true) return say('ما انحفظ التنبيه، جرّب مرة ثانية', true);
 				editing = false;
 				say('انحفظ. نشيّك على العروض كل نص ساعة طول ما Steam شغّال.');
 				await refresh();
@@ -138,7 +139,7 @@ export function startAlerts(where: () => { to: string; cc: string }, showList: (
 			} else form(a);
 			box.append(
 				button('جرّب التنبيه', async () => {
-					const ok = await testAlert({ data: JSON.stringify({ id, name }) }).catch(() => false);
+					const ok = reply(await testAlert({ data: JSON.stringify({ id, name }) }).catch(() => false)) === true;
 					say(ok ? 'بيطلع لك إشعار تجريبي مع صوت خلال ثواني.' : 'ما قدرنا نرسل التجربة', !ok);
 				}),
 				note,

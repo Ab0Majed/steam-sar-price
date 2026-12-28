@@ -4,6 +4,7 @@ import { familyIdOf, loadFamily } from './family';
 import { startAlerts } from './alerts';
 import { cleanSettings, countryOf, currencyOf, mountPanel } from './panel';
 import type { Rates } from './prices';
+import { reply } from './reply';
 
 const getRates = callable<[], string>('getRates');
 const getUpdate = callable<[], string>('getUpdate');
@@ -21,7 +22,7 @@ export default async function WebkitMain() {
 	let settings = cleanSettings(null);
 	let rates: Rates | null = null;
 	try {
-		settings = cleanSettings(JSON.parse(await getSettings()));
+		settings = cleanSettings(reply(await getSettings()));
 	} catch {}
 	ui.setHide(settings.hide);
 
@@ -39,8 +40,8 @@ export default async function WebkitMain() {
 		panel?.showRate(rates, settings);
 	};
 	getRates()
-		.then((raw: string) => {
-			rates = raw ? JSON.parse(raw).rates : null;
+		.then((raw) => {
+			rates = reply(raw)?.rates ?? null;
 			apply();
 		})
 		.catch((e: unknown) => {
@@ -50,7 +51,13 @@ export default async function WebkitMain() {
 
 	if (panel) {
 		getUpdate()
-			.then((raw) => panel.showUpdate(JSON.parse(raw), installUpdate, requestRestart))
+			.then((raw) =>
+				panel.showUpdate(
+					reply(raw),
+					async () => String(reply(await installUpdate()) ?? ''),
+					async () => reply(await requestRestart()) === true,
+				),
+			)
 			.catch((e) => console.error('[SAR Price] update check failed', e));
 		const alerts = startAlerts(() => ({ to: settings.to, cc: countryOf(settings.region) }), panel.showAlerts);
 		if (location.hostname === 'store.steampowered.com') {

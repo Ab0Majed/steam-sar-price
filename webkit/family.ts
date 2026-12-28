@@ -1,4 +1,5 @@
 import { callable } from '@steambrew/webkit';
+import { reply } from './reply';
 
 /** appid -> name of the family member who owns it (games you own yourself are not in it) */
 export type Family = Map<string, string>;
@@ -7,8 +8,8 @@ const getFamily = callable<[], string>('getFamily');
 
 /** The list comes from the Steam client's own library (see frontend/family.ts). Null while Steam is still loading it. */
 export async function loadFamily(): Promise<Family | null> {
-	const raw = await getFamily();
-	return raw ? new Map(Object.entries(JSON.parse(raw).apps as Record<string, string>)) : null;
+	const list = reply<{ apps?: Record<string, string> } | ''>(await getFamily());
+	return list && list.apps ? new Map(Object.entries(list.apps)) : null;
 }
 
 export const appIdOf = (href: string) => /^https:\/\/store\.steampowered\.com\/(?:agecheck\/)?app\/(\d+)/.exec(href)?.[1];

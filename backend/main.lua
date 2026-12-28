@@ -5,7 +5,7 @@ local cjson      = require("json")
 local fs         = require("fs")
 local utils      = require("utils")
 
-local VERSION = "1.9.1" -- keep in step with plugin.json and installer/setup.iss
+local VERSION = "1.9.2" -- keep in step with plugin.json and installer/setup.iss
 local REPO = "Ab0Majed/steam-sar-price"
 
 local MAX_AGE = 6 * 60 * 60 -- refresh rates every 6 hours
