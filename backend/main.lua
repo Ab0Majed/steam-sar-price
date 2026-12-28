@@ -5,7 +5,7 @@ local cjson      = require("json")
 local fs         = require("fs")
 local utils      = require("utils")
 
-local VERSION = "1.9.0" -- keep in step with plugin.json and installer/setup.iss
+local VERSION = "1.9.1" -- keep in step with plugin.json and installer/setup.iss
 local REPO = "Ab0Majed/steam-sar-price"
 
 local MAX_AGE = 6 * 60 * 60 -- refresh rates every 6 hours
@@ -319,10 +319,10 @@ function requestRestart()
 end
 
 ---@ffi
---- {"version": newer version or "", "ready": true once its files are in place}
+--- {"current": this version, "version": newer version or "", "ready": true once its files are in place}
 ---@return string
 function getUpdate()
-    return cjson.encode({ version = newer, ready = installed ~= "" })
+    return cjson.encode({ current = VERSION, version = newer, ready = installed ~= "" })
 end
 
 ---@ffi

@@ -40,6 +40,8 @@ label.check{display:flex;align-items:center;gap:9px;color:#dfe6ec;font-size:14px
 .rate{padding-top:11px;border-top:1px solid #ffffff1a;color:#7ee0b5;font-size:13px;font-weight:600}
 .family{margin-top:7px;color:#a9b8c4;font-size:12px}
 #update{margin-top:12px}
+.ver{margin-top:10px;color:#7d8c99;font-size:11px;text-align:center}
+.ver:empty{display:none}
 #update .update{display:block;width:100%;height:auto;padding:10px 11px;border-radius:5px;background:#1a7f5a;color:#fff;font-size:14px;font-weight:600;box-shadow:none}
 #update .update:hover{background:#22996d}
 #update .update:disabled{opacity:.6;cursor:default}
@@ -65,7 +67,7 @@ export function mountPanel(settings: Settings, onChange: (s: Settings) => void) 
 <label>دولة حسابك في ستيم<select id="from">${options(REGIONS.map(([n, c]) => [n, `${n} — ${c}`]), settings.region)}</select></label>
 <label>اعرض السعر بعملة<select id="to">${options(Object.entries(TARGETS).map(([c, [n]]) => [c, `${n} — ${c}`]), settings.to)}</select></label>
 <label class="check"><input type="checkbox" id="only"${settings.only ? ' checked' : ''}>اعرض عملتي بس، وأخفِ سعر ستيم</label>
-<div class="rate" id="rate">جاري جلب سعر الصرف…</div><div class="family" id="family">الفاملي: جاري الجلب…</div><div class="alerts" id="alerts"></div><div id="update" hidden><button class="update" id="go"></button><div class="family" id="gonote"></div></div></div>
+<div class="rate" id="rate">جاري جلب سعر الصرف…</div><div class="family" id="family">الفاملي: جاري الجلب…</div><div class="alerts" id="alerts"></div><div id="update" hidden><button class="update" id="go"></button><div class="family" id="gonote"></div></div><div class="ver" id="ver"></div></div>
 <div class="bar"><button id="b" aria-expanded="false" aria-controls="p" aria-label="إعدادات تحويل العملة" title="تحويل العملة"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 9 6.5l5 5"/></svg></button><button id="h" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg><i id="n"></i></button></div></div>`;
 	const $ = <T extends HTMLElement>(id: string) => root.getElementById(id) as T;
 	const toggle = (open: boolean) => {
@@ -135,9 +137,10 @@ export function mountPanel(settings: Settings, onChange: (s: Settings) => void) 
 		paintHide();
 	};
 	/** Two presses, both the user's own: install, then restart Steam. */
-	const showUpdate = (update: { version: string; ready: boolean }, install: () => Promise<string>, restart: () => Promise<boolean>) => {
+	const showUpdate = (update: { current: string; version: string; ready: boolean }, install: () => Promise<string>, restart: () => Promise<boolean>) => {
 		const go = $<HTMLButtonElement>('go');
 		const note = $('gonote');
+		$('ver').textContent = `النسخة ${update.current}`;
 		$('update').hidden = !update.version;
 		if (!update.version) return;
 		const askRestart = () => {
