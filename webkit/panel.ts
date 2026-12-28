@@ -39,8 +39,11 @@ label.check{display:flex;align-items:center;gap:9px;color:#dfe6ec;font-size:14px
 .check input{width:17px;height:17px;margin:0;accent-color:#1a7f5a;cursor:pointer}
 .rate{padding-top:11px;border-top:1px solid #ffffff1a;color:#7ee0b5;font-size:13px;font-weight:600}
 .family{margin-top:7px;color:#a9b8c4;font-size:12px}
-.update{display:block;margin-top:12px;padding:9px 11px;border-radius:5px;background:#1a7f5a;color:#fff;font-weight:600;text-align:center;text-decoration:none}
-.update[hidden]{display:none}
+#update{margin-top:12px}
+#update .update{display:block;width:100%;height:auto;padding:10px 11px;border-radius:5px;background:#1a7f5a;color:#fff;font-size:14px;font-weight:600;box-shadow:none}
+#update .update:hover{background:#22996d}
+#update .update:disabled{opacity:.6;cursor:default}
+#update a{color:#8fd3f5}
 .alerts:not(:empty){margin-top:12px;padding-top:11px;border-top:1px solid #ffffff1a;max-height:180px;overflow:auto}
 .alerts b{display:block;margin-bottom:6px;color:#dfe6ec}
 .alerts div{display:flex;align-items:center;gap:8px;padding:3px 0}
@@ -62,7 +65,7 @@ export function mountPanel(settings: Settings, onChange: (s: Settings) => void) 
 <label>دولة حسابك في ستيم<select id="from">${options(REGIONS.map(([n, c]) => [n, `${n} — ${c}`]), settings.region)}</select></label>
 <label>اعرض السعر بعملة<select id="to">${options(Object.entries(TARGETS).map(([c, [n]]) => [c, `${n} — ${c}`]), settings.to)}</select></label>
 <label class="check"><input type="checkbox" id="only"${settings.only ? ' checked' : ''}>اعرض عملتي بس، وأخفِ سعر ستيم</label>
-<div class="rate" id="rate">جاري جلب سعر الصرف…</div><div class="family" id="family">الفاملي: جاري الجلب…</div><div class="alerts" id="alerts"></div><a class="update" id="update" hidden href="steam://openurl_external/https://github.com/Ab0Majed/steam-sar-price/releases/latest"></a></div>
+<div class="rate" id="rate">جاري جلب سعر الصرف…</div><div class="family" id="family">الفاملي: جاري الجلب…</div><div class="alerts" id="alerts"></div><div id="update" hidden><button class="update" id="go"></button><div class="family" id="gonote"></div></div></div>
 <div class="bar"><button id="b" aria-expanded="false" aria-controls="p" aria-label="إعدادات تحويل العملة" title="تحويل العملة"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 9 6.5l5 5"/></svg></button><button id="h" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg><i id="n"></i></button></div></div>`;
 	const $ = <T extends HTMLElement>(id: string) => root.getElementById(id) as T;
 	const toggle = (open: boolean) => {
@@ -131,9 +134,41 @@ export function mountPanel(settings: Settings, onChange: (s: Settings) => void) 
 		hidden = count;
 		paintHide();
 	};
-	const showUpdate = (version: string) => {
-		$('update').hidden = !version;
-		$('update').textContent = `فيه تحديث ${version} — اضغط للتحميل`;
+	/** Two presses, both the user's own: install, then restart Steam. */
+	const showUpdate = (update: { version: string; ready: boolean }, install: () => Promise<string>, restart: () => Promise<boolean>) => {
+		const go = $<HTMLButtonElement>('go');
+		const note = $('gonote');
+		$('update').hidden = !update.version;
+		if (!update.version) return;
+		const askRestart = () => {
+			go.disabled = false;
+			go.textContent = 'أعد تشغيل Steam';
+			note.textContent = `النسخة ${update.version} جاهزة وتشتغل بعد إعادة تشغيل Steam. إذا عندك لعبة شغّالة سكّرها أول.`;
+			go.onclick = async () => {
+				go.disabled = true;
+				const ok = await restart().catch(() => false);
+				note.textContent = ok ? 'ثواني ويتسكّر Steam ويفتح من جديد…' : 'ما قدرنا نعيد تشغيله، سكّره وافتحه بنفسك.';
+			};
+		};
+		if (update.ready) return askRestart();
+		go.textContent = `حدّث الآن إلى ${update.version}`;
+		go.onclick = async () => {
+			go.disabled = true;
+			go.textContent = 'جاري التحديث…';
+			note.textContent = '';
+			const problem = await install().catch(() => 'ما وصلنا رد من الإضافة');
+			if (!problem) return askRestart();
+			go.disabled = false;
+			go.textContent = 'جرّب مرة ثانية';
+			const link = document.createElement('a');
+			link.href = 'steam://openurl_external/https://github.com/Ab0Majed/steam-sar-price/releases/latest';
+			link.textContent = 'أو نزّله من الموقع';
+			note.replaceChildren(`${problem}. `, link);
+		};
 	};
+	// The update notification opens the store at this address.
+	const openForUpdate = () => location.hash === '#sar-update' && toggle(true);
+	openForUpdate();
+	window.addEventListener('hashchange', openForUpdate);
 	return { showRate, showFamily, showAlerts, showHidden, showUpdate };
 }

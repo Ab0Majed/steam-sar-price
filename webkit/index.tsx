@@ -7,6 +7,8 @@ import type { Rates } from './prices';
 
 const getRates = callable<[], string>('getRates');
 const getUpdate = callable<[], string>('getUpdate');
+const installUpdate = callable<[], string>('installUpdate');
+const requestRestart = callable<[], boolean>('requestRestart');
 const getSettings = callable<[], string>('getSettings');
 const saveSettings = callable<[{ hide: boolean; only: boolean; region: string; to: string }], boolean>('saveSettings');
 
@@ -47,7 +49,9 @@ export default async function WebkitMain() {
 		});
 
 	if (panel) {
-		getUpdate().then(panel.showUpdate).catch(() => {});
+		getUpdate()
+			.then((raw) => panel.showUpdate(JSON.parse(raw), installUpdate, requestRestart))
+			.catch((e) => console.error('[SAR Price] update check failed', e));
 		const alerts = startAlerts(() => ({ to: settings.to, cc: countryOf(settings.region) }), panel.showAlerts);
 		if (location.hostname === 'store.steampowered.com') {
 			onScan = () => {

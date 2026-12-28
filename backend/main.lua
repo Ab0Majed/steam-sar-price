@@ -2,8 +2,10 @@ local logger     = require("logger")
 local millennium = require("millennium")
 local http       = require("http")
 local cjson      = require("json")
+local fs         = require("fs")
+local utils      = require("utils")
 
-local VERSION = "1.8.0" -- keep in step with plugin.json and installer/setup.iss
+local VERSION = "1.9.0" -- keep in step with plugin.json and installer/setup.iss
 local REPO = "Ab0Majed/steam-sar-price"
 
 local MAX_AGE = 6 * 60 * 60 -- refresh rates every 6 hours
@@ -198,10 +200,13 @@ local function check_alerts()
 end
 
 -- Update check ------------------------------------------------------------------------------------
--- Looks at the newest GitHub release once a day and only tells the user; it never downloads or installs.
+-- Looks at the newest GitHub release once a day and tells the user. Nothing is downloaded or changed
+-- until the user presses the update button (installUpdate).
 
 local next_update_check = 0
-local newer = "" -- version on GitHub, when it is newer than this one
+local newer = ""      -- version on GitHub, when it is newer than this one
+local newer_tag = ""  -- its tag exactly as published, e.g. "v1.9.0"
+local installed = ""  -- version already written to disk, waiting for a Steam restart
 
 local function is_newer(a, b)
     local a1, a2, a3 = a:match("^(%d+)%.(%d+)%.(%d+)$")
@@ -213,30 +218,111 @@ local function is_newer(a, b)
     return a3 > b3
 end
 
-local function check_update()
-    local res = http.get("https://api.github.com/repos/" .. REPO .. "/releases/latest", {
-        timeout = 8,
-        headers = { ["User-Agent"] = "steam-sar-price/" .. VERSION, ["Accept"] = "application/vnd.github+json" },
+local function get(url)
+    local res = http.get(url, {
+        timeout = 15,
+        headers = { ["User-Agent"] = "steam-sar-price/" .. VERSION },
     })
-    if not res or res.status ~= 200 then return end
-    local ok, data = pcall(cjson.decode, res.body)
-    local tag = ok and type(data) == "table" and type(data.tag_name) == "string" and data.tag_name:match("^v?(%d+%.%d+%.%d+)$")
-    if not tag or not is_newer(tag, VERSION) then
-        newer = ""
-        return
+    if res and res.status == 200 and type(res.body) == "string" then return res.body end
+    return nil
+end
+
+local function check_update()
+    local body = get("https://api.github.com/repos/" .. REPO .. "/releases/latest")
+    if not body then return false end
+    local ok, data = pcall(cjson.decode, body)
+    local tag = ok and type(data) == "table" and type(data.tag_name) == "string" and data.tag_name or ""
+    local version = tag:match("^v?(%d+%.%d+%.%d+)$")
+    if not version or not is_newer(version, VERSION) then
+        newer, newer_tag = "", ""
+        return true
     end
-    newer = tag
-    if millennium.config.get("update_told") ~= tag then -- one notification per version
-        queue[#queue + 1] = { id = "0", name = "", to = "SAR", update = tag }
-        millennium.config.set("update_told", tag)
+    newer, newer_tag = version, tag
+    if millennium.config.get("update_told") ~= version then -- one notification per version
+        queue[#queue + 1] = { id = "0", name = "", to = "SAR", update = version }
+        millennium.config.set("update_told", version)
     end
+    return true
+end
+
+-- Path in the repository -> path in the plugin folder. Only these four files are ever replaced.
+local UPDATE_FILES = {
+    { "installer/Dist/index.js",  ".millennium/Dist/index.js" },
+    { "installer/Dist/webkit.js", ".millennium/Dist/webkit.js" },
+    { "backend/main.lua",         "backend/main.lua" },
+    { "plugin.json",              "plugin.json" },
+}
+
+local function read_manifest(text)
+    local ok, m = pcall(cjson.decode, text or "")
+    return ok and type(m) == "table" and m or {}
+end
+
+--- Downloads and checks everything first, and only then touches the disk. Returns nil, or what went wrong.
+local function install_update()
+    if newer == "" then return "ما فيه تحديث جديد" end
+    local base = fs.parent_path(utils.get_backend_path() or "")
+    if read_manifest(utils.read_file(base .. "/plugin.json")).name ~= "sar-price" then return "ما لقيت مجلد الإضافة" end
+
+    local new = {}
+    for i, file in ipairs(UPDATE_FILES) do
+        new[i] = get("https://raw.githubusercontent.com/" .. REPO .. "/" .. newer_tag .. "/" .. file[1])
+        if not new[i] or #new[i] < 50 then return "تعذر تحميل ملفات التحديث" end
+    end
+    local manifest = read_manifest(new[4])
+    if manifest.name ~= "sar-price" or manifest.version ~= newer
+        or not new[3]:find('local VERSION = "' .. newer .. '"', 1, true) or not loadstring(new[3]) then
+        return "ملفات التحديث ناقصة أو رقمها غلط"
+    end
+
+    local old = {}
+    for i, file in ipairs(UPDATE_FILES) do
+        old[i] = utils.read_file(base .. "/" .. file[2])
+        if not old[i] then return "تعذر قراءة ملفات الإضافة" end
+    end
+    for i, file in ipairs(UPDATE_FILES) do
+        local path = base .. "/" .. file[2]
+        if not utils.write_file(path, new[i]) or utils.read_file(path) ~= new[i] then
+            for j = 1, i do utils.write_file(base .. "/" .. UPDATE_FILES[j][2], old[j]) end
+            return "تعذر حفظ الملفات، ورجّعنا النسخة القديمة"
+        end
+    end
+    installed = newer
+    return nil
 end
 
 ---@ffi
---- Newer version waiting on GitHub, or "".
+--- Runs only when the user presses the update button. Returns "" on success, otherwise the reason.
+---@return string
+function installUpdate()
+    if installed ~= "" then return "" end
+    local ok, problem = pcall(install_update)
+    if not ok then
+        logger:error("update failed: " .. tostring(problem))
+        return "صار خطأ وقت التحديث"
+    end
+    if problem then
+        logger:warn("update to " .. newer .. " not installed")
+        return problem
+    end
+    logger:info("updated to " .. installed .. ", restart Steam to use it")
+    return ""
+end
+
+---@ffi
+--- Asks the Steam client to restart, after the user pressed the restart button.
+---@return boolean
+function requestRestart()
+    if installed == "" then return false end
+    queue[#queue + 1] = { id = "0", name = "", to = "SAR", restart = true }
+    return true
+end
+
+---@ffi
+--- {"version": newer version or "", "ready": true once its files are in place}
 ---@return string
 function getUpdate()
-    return newer
+    return cjson.encode({ version = newer, ready = installed ~= "" })
 end
 
 ---@ffi
@@ -252,10 +338,10 @@ function pollAlerts()
             logger:warn("price check failed: " .. tostring(ok and "network" or done))
         end
     end
-    if now >= next_update_check then
+    if installed == "" and now >= next_update_check then
         next_update_check = now + 24 * 60 * 60
-        local ok, err = pcall(check_update)
-        if not ok then logger:warn("update check failed: " .. tostring(err)) end
+        local ok, done = pcall(check_update)
+        if not ok or not done then next_update_check = now + 60 * 60 end
     end
     if #queue == 0 then return "" end
     local out = cjson.encode(queue)

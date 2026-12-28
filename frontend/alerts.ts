@@ -1,7 +1,7 @@
 import { callable, toaster } from '@steambrew/client';
 import { format } from '../webkit/prices';
 
-type Notice = { id: string; name: string; price?: number; to: string; off?: number; test?: boolean; update?: string };
+type Notice = { id: string; name: string; price?: number; to: string; off?: number; test?: boolean; update?: string; restart?: boolean };
 
 const pollAlerts = callable<[], string>('pollAlerts');
 
@@ -34,17 +34,17 @@ async function chime(): Promise<boolean> {
 const describe = (n: Notice) =>
 	[`${n.name}:`, n.off ? `خصم ${n.off}%` : '', n.price ? `${n.off ? 'وصارت' : 'صارت'} ${format(n.price, n.to)}` : ''].filter(Boolean).join(' ');
 
-const RELEASES = 'https://github.com/Ab0Majed/steam-sar-price/releases/latest';
-
 async function show(n: Notice) {
+	const client = (window as any).SteamClient;
+	if (n.restart) return void client.User.StartRestart(false); // the user pressed "restart Steam"
 	const played = await chime();
 	if (n.update) {
 		toaster.toast({
 			title: 'SAR Price: فيه تحديث جديد',
-			body: `نزلت النسخة ${n.update}. اضغط هنا لتحميلها`,
+			body: `نزلت النسخة ${n.update}. اضغط هنا للتحديث`,
 			duration: 15_000,
 			playSound: !played,
-			onClick: () => (window as any).SteamClient.System.OpenInSystemBrowser(RELEASES),
+			onClick: () => client.URL.ExecuteSteamURL('steam://openurl/https://store.steampowered.com/#sar-update'),
 		});
 		return;
 	}
@@ -53,7 +53,7 @@ async function show(n: Notice) {
 		body: n.test ? `كذا بيوصلك تنبيه ${n.name}` : describe(n),
 		duration: 15_000,
 		playSound: !played, // Steam's own sound is the fallback
-		onClick: () => (window as any).SteamClient.URL.ExecuteSteamURL(`steam://store/${n.id}`),
+		onClick: () => client.URL.ExecuteSteamURL(`steam://store/${n.id}`),
 	});
 }
 
