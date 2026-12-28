@@ -1,0 +1,139 @@
+import { REGIONS, TARGETS } from './currencies';
+import { format, type Rates } from './prices';
+import { describeAlert, type Alerts } from './alerts';
+
+export type Settings = { region: string; to: string; hide: boolean; only: boolean }; // region = index into REGIONS, by country name
+
+export const currencyOf = (region: string) => (REGIONS.find((r) => r[0] === region) ?? REGIONS[0])[1];
+export const countryOf = (region: string) => (REGIONS.find((r) => r[0] === region) ?? REGIONS[0])[2];
+export function cleanSettings(s: any): Settings {
+	return {
+		region: REGIONS.some((r) => r[0] === s?.region) ? s.region : REGIONS[0][0],
+		to: s?.to in TARGETS ? s.to : 'SAR',
+		hide: s?.hide === true,
+		only: s?.only === true,
+	};
+}
+
+const CSS = `
+:host{all:initial}
+*{box-sizing:border-box;font-family:"Motiva Sans","Segoe UI",Tahoma,sans-serif}
+.wrap{position:fixed;right:18px;bottom:18px;z-index:2147483000;direction:rtl;display:flex;flex-direction:column;align-items:flex-start;gap:10px}
+.bar{display:flex;gap:10px}
+button{width:42px;height:42px;border:1px solid #ffffff1f;border-radius:50%;background:#1b2838;color:#7ee0b5;cursor:pointer;display:grid;place-items:center;box-shadow:0 4px 14px #0008;transition:background .15s}
+button:hover,button[aria-expanded=true]{background:#2a475e}
+button:focus-visible,select:focus-visible{outline:2px solid #66c0f4;outline-offset:2px}
+button[aria-pressed=true]{background:#1a7f5a;color:#fff}
+#h{position:relative}
+#h i{position:absolute;top:-5px;right:-5px;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:#e0a93b;color:#16202d;font:700 11px/19px "Motiva Sans",Tahoma,sans-serif;text-align:center}
+#h i:empty,#h[aria-pressed=false] i{display:none}
+#h .slash{display:none}
+#h[aria-pressed=true] .slash{display:inline}
+svg{transition:transform .2s}
+button[aria-expanded=true] svg{transform:rotate(180deg)}
+.panel{width:270px;padding:16px;border:1px solid #ffffff1f;border-radius:8px;background:#1b2838;color:#dfe6ec;box-shadow:0 10px 30px #000a;font-size:13px}
+.panel[hidden]{display:none}
+label{display:block;margin-bottom:12px;color:#a9b8c4}
+select{display:block;width:100%;margin-top:5px;padding:9px 10px;border:1px solid #ffffff1f;border-radius:5px;background:#101822;color:#fff;font-size:14px;direction:rtl}
+label.check{display:flex;align-items:center;gap:9px;color:#dfe6ec;font-size:14px;cursor:pointer}
+.check input{width:17px;height:17px;margin:0;accent-color:#1a7f5a;cursor:pointer}
+.rate{padding-top:11px;border-top:1px solid #ffffff1a;color:#7ee0b5;font-size:13px;font-weight:600}
+.family{margin-top:7px;color:#a9b8c4;font-size:12px}
+.update{display:block;margin-top:12px;padding:9px 11px;border-radius:5px;background:#1a7f5a;color:#fff;font-weight:600;text-align:center;text-decoration:none}
+.update[hidden]{display:none}
+.alerts:not(:empty){margin-top:12px;padding-top:11px;border-top:1px solid #ffffff1a;max-height:180px;overflow:auto}
+.alerts b{display:block;margin-bottom:6px;color:#dfe6ec}
+.alerts div{display:flex;align-items:center;gap:8px;padding:3px 0}
+.alerts a{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c7e6f7;text-decoration:none}
+.alerts a:hover{text-decoration:underline}
+.alerts span{color:#8ff0c6;white-space:nowrap}
+.alerts .del{width:22px;height:22px;box-shadow:none;font-size:12px;color:#a9b8c4}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}`;
+
+/** Floating arrow, bottom right. Lives in a shadow root so Steam's styles and ours never mix. */
+export function mountPanel(settings: Settings, onChange: (s: Settings) => void) {
+	const host = document.createElement('div');
+	host.id = 'sar-price-panel';
+	const root = host.attachShadow({ mode: 'open' });
+	const options = (items: [string, string][], selected: string) =>
+		items.map(([v, label]) => `<option value="${v}"${v === selected ? ' selected' : ''}>${label}</option>`).join('');
+	root.innerHTML = `<style>${CSS}</style><div class="wrap">
+<div class="panel" id="p" hidden>
+<label>دولة حسابك في ستيم<select id="from">${options(REGIONS.map(([n, c]) => [n, `${n} — ${c}`]), settings.region)}</select></label>
+<label>اعرض السعر بعملة<select id="to">${options(Object.entries(TARGETS).map(([c, [n]]) => [c, `${n} — ${c}`]), settings.to)}</select></label>
+<label class="check"><input type="checkbox" id="only"${settings.only ? ' checked' : ''}>اعرض عملتي بس، وأخفِ سعر ستيم</label>
+<div class="rate" id="rate">جاري جلب سعر الصرف…</div><div class="family" id="family">الفاملي: جاري الجلب…</div><div class="alerts" id="alerts"></div><a class="update" id="update" hidden href="steam://openurl_external/https://github.com/Ab0Majed/steam-sar-price/releases/latest"></a></div>
+<div class="bar"><button id="b" aria-expanded="false" aria-controls="p" aria-label="إعدادات تحويل العملة" title="تحويل العملة"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 9 6.5l5 5"/></svg></button><button id="h" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg><i id="n"></i></button></div></div>`;
+	const $ = <T extends HTMLElement>(id: string) => root.getElementById(id) as T;
+	const toggle = (open: boolean) => {
+		$('p').hidden = !open;
+		$('b').setAttribute('aria-expanded', String(open));
+	};
+	$('b').onclick = () => toggle($('p').hidden);
+	document.addEventListener('pointerdown', (e) => !e.composedPath().includes(host) && toggle(false), true);
+	document.addEventListener('keydown', (e) => e.key === 'Escape' && toggle(false));
+	const from = $<HTMLSelectElement>('from');
+	const to = $<HTMLSelectElement>('to');
+	const only = $<HTMLInputElement>('only');
+	let hide = settings.hide;
+	let hidden = 0;
+	const paintHide = () => {
+		$('h').setAttribute('aria-pressed', String(hide));
+		$('h').title = hide ? `مخفي ${hidden} من ألعاب الفاملي في هذي الصفحة. اضغط لإظهارها` : 'إخفاء ألعاب الفاملي';
+		$('n').textContent = hidden ? String(hidden) : '';
+		$('h').setAttribute('aria-label', $('h').title);
+	};
+	paintHide();
+	const changed = () => onChange({ region: from.value, to: to.value, hide, only: only.checked });
+	$('h').onclick = () => {
+		hide = !hide;
+		paintHide();
+		changed();
+	};
+	from.onchange = to.onchange = only.onchange = changed;
+	document.body.appendChild(host);
+
+	const showFamily = (text: string) => void ($('family').textContent = `الفاملي: ${text}`);
+	const showRate = (rates: Rates | null, s: Settings) => {
+		const src = currencyOf(s.region);
+		$('rate').textContent = !rates
+			? 'تعذر جلب سعر الصرف، تأكد من الإنترنت'
+			: src === s.to
+				? 'نفس العملة، ما يحتاج تحويل'
+				: `كل 100 ${src} = ${format((100 / rates[src]) * rates[s.to], s.to)}`;
+	};
+	const showAlerts = (alerts: Alerts, remove: (id: string) => void) => {
+		const box = $('alerts');
+		box.textContent = '';
+		const ids = Object.keys(alerts);
+		if (!ids.length) return;
+		const title = document.createElement('b');
+		title.textContent = `التنبيهات (${ids.length})`;
+		box.append(title);
+		for (const id of ids) {
+			const row = document.createElement('div');
+			const link = document.createElement('a');
+			link.href = `https://store.steampowered.com/app/${id}/`;
+			link.textContent = link.title = alerts[id].name;
+			const target = document.createElement('span');
+			target.textContent = `${alerts[id].hit ? '✓ ' : ''}${describeAlert(alerts[id])}`;
+			const del = document.createElement('button');
+			del.className = 'del';
+			del.textContent = '✕';
+			del.title = 'حذف التنبيه';
+			del.onclick = () => remove(id);
+			row.append(link, target, del);
+			box.append(row);
+		}
+	};
+	const showHidden = (count: number) => {
+		if (count === hidden) return;
+		hidden = count;
+		paintHide();
+	};
+	const showUpdate = (version: string) => {
+		$('update').hidden = !version;
+		$('update').textContent = `فيه تحديث ${version} — اضغط للتحميل`;
+	};
+	return { showRate, showFamily, showAlerts, showHidden, showUpdate };
+}

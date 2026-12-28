@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "module": "ESNext", "target": "ES2020", "jsx": "react", "moduleResolution": "bundler",
+    "jsxFactory": "window.SP_REACT.createElement", "jsxFragmentFactory": "window.SP_REACT.Fragment",
+    "lib": ["ES2021", "DOM", "DOM.Iterable"], "strict": true, "noImplicitAny": true, "strictNullChecks": true,
+    "esModuleInterop": true, "skipLibCheck": true, "resolveJsonModule": true, "allowSyntheticDefaultImports": true
+  },
+  "include": ["."]
+}
