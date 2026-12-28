@@ -36,7 +36,7 @@
 
 - `open.er-api.com` أو `cdn.jsdelivr.net`: سعر الصرف
 - `store.steampowered.com`: أسعار الألعاب اللي حطيت لها منبّه
-- `api.github.com`: هل فيه إصدار جديد (مرة باليوم)
+- `api.github.com`: هل فيه إصدار جديد (كل 6 ساعات)
 - `raw.githubusercontent.com`: ملفات التحديث، إذا ضغطت «حدّث الآن»
 
 قائمة ألعاب الفاملي تنقرأ من مكتبتك وتبقى على جهازك.

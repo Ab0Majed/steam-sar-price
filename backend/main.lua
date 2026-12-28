@@ -5,7 +5,7 @@ local cjson      = require("json")
 local fs         = require("fs")
 local utils      = require("utils")
 
-local VERSION = "1.9.2" -- keep in step with plugin.json and installer/setup.iss
+local VERSION = "1.9.3" -- keep in step with plugin.json and installer/setup.iss
 local REPO = "Ab0Majed/steam-sar-price"
 
 local MAX_AGE = 6 * 60 * 60 -- refresh rates every 6 hours
@@ -200,7 +200,7 @@ local function check_alerts()
 end
 
 -- Update check ------------------------------------------------------------------------------------
--- Looks at the newest GitHub release once a day and tells the user. Nothing is downloaded or changed
+-- Looks at the newest GitHub release every six hours and tells the user. Nothing is downloaded or changed
 -- until the user presses the update button (installUpdate).
 
 local next_update_check = 0
@@ -339,7 +339,7 @@ function pollAlerts()
         end
     end
     if installed == "" and now >= next_update_check then
-        next_update_check = now + 24 * 60 * 60
+        next_update_check = now + 6 * 60 * 60
         local ok, done = pcall(check_update)
         if not ok or not done then next_update_check = now + 60 * 60 end
     end

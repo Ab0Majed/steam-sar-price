@@ -70,7 +70,9 @@ export function mountPanel(settings: Settings, onChange: (s: Settings) => void) 
 <div class="rate" id="rate">جاري جلب سعر الصرف…</div><div class="family" id="family">الفاملي: جاري الجلب…</div><div class="alerts" id="alerts"></div><div id="update" hidden><button class="update" id="go"></button><div class="family" id="gonote"></div></div><div class="ver" id="ver"></div></div>
 <div class="bar"><button id="b" aria-expanded="false" aria-controls="p" aria-label="إعدادات تحويل العملة" title="تحويل العملة"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 9 6.5l5 5"/></svg></button><button id="h" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg><i id="n"></i></button></div></div>`;
 	const $ = <T extends HTMLElement>(id: string) => root.getElementById(id) as T;
+	let onOpen = () => {};
 	const toggle = (open: boolean) => {
+		if (open && $('p').hidden) onOpen();
 		$('p').hidden = !open;
 		$('b').setAttribute('aria-expanded', String(open));
 	};
@@ -136,10 +138,15 @@ export function mountPanel(settings: Settings, onChange: (s: Settings) => void) 
 		hidden = count;
 		paintHide();
 	};
+	let shown = '';
 	/** Two presses, both the user's own: install, then restart Steam. */
 	const showUpdate = (update: { current: string; version: string; ready: boolean }, install: () => Promise<string>, restart: () => Promise<boolean>) => {
 		const go = $<HTMLButtonElement>('go');
 		const note = $('gonote');
+		// Asked again on every open: leave a running install, or an unchanged answer, as it is.
+		const state = `${update.version} ${update.ready}`;
+		if (go.disabled || state === shown) return;
+		shown = state;
 		$('ver').textContent = `النسخة ${update.current}`;
 		$('update').hidden = !update.version;
 		if (!update.version) return;
@@ -170,8 +177,12 @@ export function mountPanel(settings: Settings, onChange: (s: Settings) => void) 
 		};
 	};
 	// The update notification opens the store at this address.
-	const openForUpdate = () => location.hash === '#sar-update' && toggle(true);
+	const openForUpdate = () => {
+		if (location.hash !== '#sar-update') return;
+		history.replaceState(history.state, '', location.pathname + location.search); // so a second click works too
+		toggle(true);
+	};
 	openForUpdate();
 	window.addEventListener('hashchange', openForUpdate);
-	return { showRate, showFamily, showAlerts, showHidden, showUpdate };
+	return { showRate, showFamily, showAlerts, showHidden, showUpdate, onOpen: (run: () => void) => void (onOpen = run) };
 }

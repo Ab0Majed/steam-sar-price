@@ -3,6 +3,6 @@
   "name": "sar-price",
   "common_name": "SAR Price + Family",
   "description": "يعرض أسعار ستيم بعملتك ويعلّم الألعاب الموجودة في الفاملي",
-  "version": "1.9.2",
+  "version": "1.9.3",
   "backendType": "lua"
 }

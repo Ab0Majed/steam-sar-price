@@ -50,15 +50,19 @@ export default async function WebkitMain() {
 		});
 
 	if (panel) {
-		getUpdate()
-			.then((raw) =>
-				panel.showUpdate(
-					reply(raw),
-					async () => String(reply(await installUpdate()) ?? ''),
-					async () => reply(await requestRestart()) === true,
-				),
-			)
-			.catch((e) => console.error('[SAR Price] update check failed', e));
+		// The update check may finish after this page loaded, so ask again whenever the panel opens.
+		const refreshUpdate = () =>
+			getUpdate()
+				.then((raw) =>
+					panel.showUpdate(
+						reply(raw),
+						async () => String(reply(await installUpdate()) ?? ''),
+						async () => reply(await requestRestart()) === true,
+					),
+				)
+				.catch((e) => console.error('[SAR Price] update check failed', e));
+		refreshUpdate();
+		panel.onOpen(refreshUpdate);
 		const alerts = startAlerts(() => ({ to: settings.to, cc: countryOf(settings.region) }), panel.showAlerts);
 		if (location.hostname === 'store.steampowered.com') {
 			onScan = () => {
