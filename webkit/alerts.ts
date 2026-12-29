@@ -38,6 +38,7 @@ export function parseTarget(s: string): number {
 
 /** The price-alert bar on a game's page, and the shared list shown in the arrow panel. */
 export function startAlerts(where: () => { to: string; cc: string }, showList: (a: Alerts, remove: (id: string) => void) => void) {
+	let preset = (_price:number) => {};
 	let alerts: Alerts = {};
 	let draw = () => {};
 
@@ -145,10 +146,21 @@ export function startAlerts(where: () => { to: string; cc: string }, showList: (
 				note,
 			);
 		};
+		preset = (price) => {
+			editing = true;
+			draw();
+			const kind = root.querySelector('select')!;
+			kind.value = 'price';
+			kind.dispatchEvent(new Event('change'));
+			const input = root.querySelector('input')!;
+			input.value = String(price);
+			say(alerts[id] ? 'اضغط حفظ لاستبدال تنبيهك الحالي بهذا السعر.' : 'اضغط حفظ لتأكيد التنبيه.');
+			host.scrollIntoView({block:'nearest'});
+		};
 		target.parentElement!.insertBefore(host, target);
 		draw();
 	};
 
 	refresh();
-	return { mount };
+	return { mount, preset:(price:number)=>preset(price) };
 }

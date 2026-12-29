@@ -1,4 +1,6 @@
+import { REGIONS } from './currencies';
 import { callable } from '@steambrew/webkit';
+import { startDeal, historySettings } from './deal';
 import { start } from './run';
 import { familyIdOf, loadFamily } from './family';
 import { startAlerts } from './alerts';
@@ -8,6 +10,7 @@ import type { Rates } from './prices';
 import { reply } from './reply';
 
 const getRates = callable<[], string>('getRates');
+const setAutoUpdate = callable<[{enabled:boolean}],boolean>('setAutoUpdate');
 const getUpdate = callable<[], string>('getUpdate');
 const installUpdate = callable<[], string>('installUpdate');
 const requestRestart = callable<[], boolean>('requestRestart');
@@ -23,7 +26,13 @@ export default async function WebkitMain() {
 	let settings = cleanSettings(null);
 	let rates: Rates | null = null;
 	try {
-		settings = cleanSettings(reply(await getSettings()));
+		const saved = reply(await getSettings());
+		settings = cleanSettings(saved);
+        if (!saved?.region && location.hostname==='store.steampowered.com') {
+            const cc=JSON.parse(document.querySelector('#application_config')?.getAttribute('data-config') || '{}').COUNTRY?.toLowerCase();
+            const match=REGIONS.find(r=>r[2]===cc);
+            if (match) settings.region=match[0];
+        }
 	} catch {}
 	ui.setHide(settings.hide);
 
@@ -36,10 +45,12 @@ export default async function WebkitMain() {
 					saveSettings({ hide: next.hide, only: next.only, region: next.region, to: next.to }).catch((e: unknown) => console.error('[SAR Price] save failed', e));
 				})
 			: null;
+	let deal: ReturnType<typeof startDeal> | undefined;
 	let wishChanged = () => {};
 	const apply = () => {
 		ui.setHide(settings.hide);
 		if (rates) ui.setRates(rates, currencyOf(settings.region), settings.to, settings.only);
+		deal?.draw();
 		panel?.showRate(rates, settings);
 	};
 	getRates()
@@ -61,6 +72,7 @@ export default async function WebkitMain() {
 						reply(raw),
 						async () => String(reply(await installUpdate()) ?? ''),
 						async () => reply(await requestRestart()) === true,
+						async (enabled:boolean) => reply(await setAutoUpdate({enabled})) === true,
 					),
 				)
 				.catch((e) => console.error('[SAR Price] update check failed', e));
@@ -71,7 +83,10 @@ export default async function WebkitMain() {
 		wishChanged = wishlist.settingsChanged;
 		const alerts = startAlerts(() => ({ to: settings.to, cc: countryOf(settings.region) }), panel.showAlerts);
 		if (location.hostname === 'store.steampowered.com') {
+			deal = startDeal(() => ({cc:countryOf(settings.region),to:settings.to,rates}), alerts.preset);
+			historySettings(panel.historyBox,deal.refresh);
 			onScan = () => {
+				deal?.mount();
 				alerts.mount();
 				// One game can appear in several places on a page; count it once.
 				const ids = Array.from(document.querySelectorAll('[data-sar-card]'), (c) => familyIdOf(c));
@@ -87,6 +102,7 @@ export default async function WebkitMain() {
 			const family = await loadFamily();
 			if (family) {
 				ui.setFamily(family);
+				deal?.setFamily(family);
 				panel?.showFamily(family.size ? `${family.size} لعبة عندهم وما هي عندك` : 'ما فيه ألعاب فاملي في مكتبتك');
 				return;
 			}

@@ -5,7 +5,7 @@ local cjson      = require("json") -- for encode only; see "Reading JSON"
 local fs         = require("fs")
 local utils      = require("utils")
 
-local VERSION = "2.0.1" -- keep in step with plugin.json and installer/setup.iss
+local VERSION = "2.6.1" -- keep in step with plugin.json and installer/setup.iss
 local REPO = "Ab0Majed/steam-sar-price"
 
 -- Reading JSON -------------------------------------------------------------------------------------
@@ -262,6 +262,172 @@ local function convert(info, to, rates)
     return info.final / 100 / rates[info.currency] * rates[to]
 end
 
+local function readURL(url)
+    local res = http.get(url, {timeout=8})
+    if res and res.status == 200 and type(res.body) == "string" then return res.body end
+end
+
+local function historyLow(id, cc, currency, key)
+    local base = "https://api.isthereanydeal.com/games/"
+    local lookup = decode(readURL(base .. "lookup/v1?appid=" .. id .. "&key=" .. key))
+    local gid = lookup and table_or(lookup.game, {}).id
+    if type(gid) ~= "string" or not gid:match("^[%x%-]+$") then return end
+    local rows = decode(readURL(base .. "history/v2?id=" .. gid .. "&country=" .. cc:upper()
+        .. "&shops=61&since=2003-09-12T00%3A00%3A00Z&key=" .. key))
+    local low
+    for _, row in ipairs(rows or {}) do
+        if type(row) == "table" and table_or(row.shop, {}).id == 61 then
+            local p = table_or(table_or(row.deal, {}).price, {})
+            if p.currency == currency and type(p.amount) == "number" and p.amount >= 0 then
+                local cents = math.floor(p.amount * 100 + 0.5)
+                if not low or cents < low then low = cents end
+            end
+        end
+    end
+    return low
+end
+
+local function validKey(key)
+    return type(key) == "string" and #key <= 128 and key:match("^[%w_%-]+$")
+end
+
+---@ffi
+---@return boolean
+function hasHistoryKey()
+    return not not validKey(millennium.config.get("itadKey"))
+end
+
+---@ffi
+---@param key string
+---@return boolean
+function setHistoryKey(key)
+    if key ~= "" and not validKey(key) then return false end
+    millennium.config.set("itadKey", key)
+    return true
+end
+
+-- The public price repository only supplies data. Plugin code always comes from REPO.
+local PRICE_REPO = "Ab0Majed/steam-sar-data"
+local function trackerBase(host)
+    if type(host)=="string" and #host<=130 and host:match("^[%w%-]+/[%w_%.%-]+$") and not host:match("/%.") then
+        return "https://raw.githubusercontent.com/" .. host .. "/main/india/v1/"
+    end
+    if host == "127.0.0.1:8765"  then return "http://" .. host end
+    if type(host) == "string" and #host <= 76 and host:match("^[a-z0-9][a-z0-9%-]*%.onrender%.com$") then
+        return "https://" .. host
+    end
+end
+
+---@ffi
+---@return string
+function getTrackerHost()
+    if millennium.config.get("trackerDisabled") == true then return "" end
+    local host = millennium.config.get("trackerHost")
+    return trackerBase(host) and host or PRICE_REPO
+end
+
+local sharedCache = {}
+---@ffi
+---@param host string
+---@return boolean
+function setTrackerHost(host)
+    if host ~= "" and not trackerBase(host) then return false end
+    millennium.config.set("trackerHost",host)
+    millennium.config.set("trackerDisabled",host == "")
+    sharedCache = {}
+    return true
+end
+
+local function sharedPrice(id)
+    local base = trackerBase(getTrackerHost())
+    if not base then return end
+    local t = os.time()
+    local cached = sharedCache[id]
+    if cached and cached.expires > t then return cached.value end
+    local github = base:find("https://raw.githubusercontent.com/",1,true)==1
+    local endpoint = github and (base .. tostring(tonumber(id)%256) .. ".json") or (base .. "/api/in/" .. id)
+    local res = http.get(endpoint,{timeout=4})
+    if base ~= trackerBase(getTrackerHost()) then return end
+    local data = res and res.status == 200 and decode(res.body)
+    if github and data then
+        local row = table_or(data[id],{})
+        data = {id=id,cc="in",currency="INR",low=row[1],first_seen=row[2],low_at=row[3]}
+    end
+    local value
+    if data and tostring(data.id)==id and data.cc=="in" and data.currency=="INR"
+        and type(data.low)=="number" and data.low>0 and data.low<1e12
+        and type(data.first_seen)=="number" and type(data.low_at)=="number"
+        and data.first_seen>0 and data.first_seen<=data.low_at and data.low_at<=t+3600 then
+        value = {low=data.low, since=data.first_seen, at=data.low_at}
+    end
+    local fresh = value ~= nil
+    if getTrackerHost() == PRICE_REPO then
+        local k = "india_v1_" .. id
+        if fresh then
+            millennium.config.set(k,cjson.encode(value))
+        elseif not data then
+            local saved = decode(millennium.config.get(k))
+            if saved and type(saved.low)=="number" and saved.low>0 and saved.low<1e12
+                and type(saved.since)=="number" and type(saved.at)=="number"
+                and saved.since>0 and saved.since<=saved.at and saved.at<=t+3600 then
+                saved.stale=true
+                value=saved
+            end
+        end
+    end
+    sharedCache[id] = {value=value,expires=t+(fresh and 1800 or 120)}
+    return value
+end
+
+
+-- Only record prices supplied by the open store page. Keep regions separate
+-- even when two countries use the same currency.
+---@ffi
+---@param data string
+---@return string
+function priceHistory(data)
+    local p = decode(data)
+    if not p or type(p.id) ~= "string" or #p.id > 10 or not p.id:match("^%d+$")
+        or type(p.cc) ~= "string" or not p.cc:match("^%l%l$")
+        or type(p.currency) ~= "string" or not p.currency:match("^%u%u%u$")
+        or type(p.final) ~= "number" or p.final <= 0 or p.final > 1e12 then return "" end
+    local name = "low_" .. p.cc .. "_" .. p.currency .. "_" .. p.id
+    local prev = tonumber(millennium.config.get(name))
+    local low = math.min(prev or p.final, p.final)
+    if low ~= prev then millennium.config.set(name, low) end
+    local manualKey = "manual_" .. name
+    if p.manual ~= nil then
+        if type(p.manual) ~= "number" or p.manual < -1 or p.manual > 1e12 or p.manual%1 ~= 0 then return "" end
+        millennium.config.set(manualKey, p.manual)
+    end
+    local manual = tonumber(millennium.config.get(manualKey))
+    local out = {low=low, first=not prev}
+    if manual and manual >= 0 then
+        out.manual = manual
+        out.low = math.min(low, manual)
+    end
+    if p.cc == "in" and p.currency == "INR" and getTrackerHost() ~= "" then
+        out.shared = sharedPrice(p.id)
+        if out.shared then
+            out.low = math.min(out.low,out.shared.low)
+        else
+            out.sharedMissing = true
+        end
+    end
+    local key = millennium.config.get("itadKey")
+    if validKey(key) then
+        local historical = historyLow(p.id, p.cc, p.currency, key)
+        if historical then
+            out.low = math.min(out.low, historical)
+            out.itad = historical
+            out.history = true
+        else
+            out.unavailable = true
+        end
+    end
+    return cjson.encode(out)
+end
+
 -- Price alerts -------------------------------------------------------------------------------------
 -- alerts[appid] = { name, to, cc, hit, price, off, pct | target }
 --   pct:    warn when Steam's discount is at least this many percent
@@ -388,6 +554,88 @@ end
 local function escape(s)
     return (s:gsub("[^%w%-_%.~]", function(c) return string.format("%%%02X", c:byte()) end))
 end
+
+-- A search hit can also be a free weekend. Only an explicit active Steam
+-- Free to Keep purchase option can create a badge. Never request a license.
+local giftCache = {}
+
+local function keepDeadline(option, now)
+    if type(option) ~= "table" or option.is_free_to_keep ~= true or option.recurrence_info then return end
+    local price = option.final_price_in_cents
+    if price ~= nil and price ~= 0 and price ~= "0" then return end
+    local ends = option.free_to_keep_ends
+    if type(ends) ~= "number" or ends <= now then return end
+    return ends
+end
+
+local function findGifts(cc)
+    local search = decode(readURL("https://store.steampowered.com/search/results/?query&start=0&count=100"
+        .. "&maxprice=free&specials=1&category1=998&infinite=1&l=english&cc=" .. cc))
+    if not search or (search.success ~= 1 and search.success ~= true) or type(search.results_html) ~= "string" then return end
+    local ids, wanted, matches = {}, {}, {}
+    for id in search.results_html:gmatch('data%-ds%-appid="([1-9]%d*)"') do
+        if #id <= 10 and not wanted[id] then
+            ids[#ids + 1] = '{"appid":' .. id .. '}'
+            wanted[id] = true
+            if #ids == 100 then break end
+        end
+    end
+    for first = 1, #ids, 25 do
+        local input = '{"ids":[' .. table.concat(ids, ",", first, math.min(first + 24, #ids))
+            .. '],"context":{"language":"english","country_code":"' .. cc:upper()
+            .. '"},"data_request":{"include_all_purchase_options":true,"include_best_purchase_option":true}}'
+        local data = decode(readURL("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=" .. escape(input)))
+        local items = data and table_or(data.response, {}).store_items
+        if type(items) ~= "table" then return end
+        local now = os.time()
+        for _, item in ipairs(items) do
+            if type(item) == "table" and item.success == 1 and item.visible == true and item.type == 0
+                and item.item_type == 0 and type(item.appid) == "number" and type(item.name) == "string" then
+                local id = string.format("%.0f", item.appid)
+                local ends = keepDeadline(item.best_purchase_option,now)
+                for _, opt in ipairs(table_or(item.purchase_options,{})) do
+                    local deadline = keepDeadline(opt,now)
+                    if deadline and (not ends or deadline < ends) then ends = deadline end
+                end
+                if wanted[id] and ends then
+                    matches[#matches+1] = {id=id,name=shorten(item.name,180),ends=ends}
+                    wanted[id] = nil
+                end
+            end
+        end
+    end
+    table.sort(matches,function(a,b) return a.ends < b.ends end)
+    return matches
+end
+
+---@ffi
+---@param cc string
+---@return string
+function getGiveaways(cc)
+    if type(cc) ~= "string" or not cc:match("^%l%l$") then return '{"state":"error","checked":0,"offers":[]}' end
+    local cache = giftCache[cc] or {due=0,offers={},checked=0,state="loading"}
+    giftCache[cc] = cache
+    if cache.due <= os.time() then
+        cache.due = os.time()+300
+        cache.state = "loading"
+        local results = findGifts(cc)
+        if results then
+            cache.offers = results
+            cache.checked = os.time()
+            cache.due = cache.checked+1800
+            cache.state = "ok"
+        else
+            cache.state = "error"
+        end
+    end
+    local live = {}
+    for _, offer in ipairs(cache.offers) do
+        if offer.ends > os.time() then live[#live+1] = offer end
+    end
+    local entries = #live == 0 and "[]" or cjson.encode(live)
+    return '{"state":"' .. cache.state .. '","checked":' .. cache.checked .. ',"offers":' .. entries .. '}'
+end
+
 
 -- Fills in the names of these games. A game keeps its number as a name if Steam doesn't answer.
 local function name_games(ids)
@@ -528,9 +776,21 @@ function setWishlist(data)
 end
 
 -- Update check ------------------------------------------------------------------------------------
--- Looks at the newest GitHub release every six hours and tells the user. Nothing is downloaded or changed
--- until the user presses the update button (installUpdate).
+-- New stable releases are enabled on the next normal Steam launch.
+local function automatic()
+    return millennium.config.get("disableAutoUpdate") ~= true
+end
 
+---@ffi
+---@param enabled boolean
+---@return boolean
+function setAutoUpdate(enabled)
+    if type(enabled) ~= "boolean" then return false end
+    millennium.config.set("disableAutoUpdate",not enabled)
+    return true
+end
+
+local installing = false
 local next_update_check = 0
 local newer = ""      -- version on GitHub, when it is newer than this one
 local newer_tag = ""  -- its tag exactly as published, e.g. "v1.9.0"
@@ -561,12 +821,12 @@ local function check_update()
     local data = decode(body)
     local tag = data and type(data.tag_name) == "string" and data.tag_name or ""
     local version = tag:match("^v?(%d+%.%d+%.%d+)$")
-    if not version or not is_newer(version, VERSION) then
+    if not version or not is_newer(version, VERSION) or data.draft or data.prerelease then
         newer, newer_tag = "", ""
         return true
     end
     newer, newer_tag = version, tag
-    if millennium.config.get("update_told") ~= version then -- one notification per version
+    if not automatic() and millennium.config.get("update_told") ~= version then -- one notification per version
         queue[#queue + 1] = { id = "0", name = "", to = "SAR", update = version }
         millennium.config.set("update_told", version)
     end
@@ -586,21 +846,42 @@ local function read_manifest(text)
 end
 
 --- Downloads and checks everything first, and only then touches the disk. Returns nil, or what went wrong.
-local function install_update()
+local function install_update(background)
     if newer == "" then return "ما فيه تحديث جديد" end
     local base = fs.parent_path(utils.get_backend_path() or "")
     if read_manifest(utils.read_file(base .. "/plugin.json")).name ~= "sar-price" then return "ما لقيت مجلد الإضافة" end
 
+    local version, tag = newer, newer_tag
+    local api = "https://api.github.com/repos/" .. REPO
+    local commit = decode(get(api .. "/commits/" .. tag))
+    local sha = commit and commit.sha
+    if type(sha) ~= "string" or #sha ~= 40 or not sha:match("^%x+$") then return "تعذر تحديد إصدار GitHub" end
+    local listing = decode(get(api .. "/git/trees/" .. sha .. "?recursive=1"))
+    if not listing or listing.truncated or type(listing.tree) ~= "table" then return "تعذر التحقق من قائمة ملفات الإصدار" end
+    local sizes = {}
+    for _, entry in ipairs(listing.tree) do
+        if type(entry) == "table" and type(entry.path) == "string" and entry.type == "blob"
+            and entry.mode == "100644" and type(entry.size) == "number" then
+            sizes[entry.path] = entry.size
+        end
+    end
     local new = {}
     for i, file in ipairs(UPDATE_FILES) do
-        new[i] = get("https://raw.githubusercontent.com/" .. REPO .. "/" .. newer_tag .. "/" .. file[1])
-        if not new[i] or #new[i] < 50 then return "تعذر تحميل ملفات التحديث" end
+        local expected = sizes[file[1]]
+        if not expected or expected < 50 or expected > 2097152 then return "حجم ملف التحديث غير متوقع" end
+        new[i] = get("https://raw.githubusercontent.com/" .. REPO .. "/" .. sha .. "/" .. file[1])
+        if not new[i] or #new[i] ~= expected then return "تعذر تحميل ملفات التحديث كاملة" end
     end
     local manifest = read_manifest(new[4])
-    if manifest.name ~= "sar-price" or manifest.version ~= newer
-        or not new[3]:find('local VERSION = "' .. newer .. '"', 1, true) or not loadstring(new[3]) then
+    local compile = loadstring or load
+    if manifest.name ~= "sar-price" or manifest.version ~= version or manifest.backendType ~= "lua"
+        or not new[3]:find('local VERSION = "' .. version .. '"', 1, true)
+        or new[3]:byte(1)==27 or not compile or not compile(new[3])
+        or not new[1]:find('pluginName="sar-price"',1,true) or not new[2]:find('pluginName="sar-price"',1,true) then
         return "ملفات التحديث ناقصة أو رقمها غلط"
     end
+    if version ~= newer or tag ~= newer_tag then return "تغيّر الإصدار أثناء التحميل" end
+    if background and not automatic() then return "تم إيقاف التحديث التلقائي" end
 
     local old = {}
     for i, file in ipairs(UPDATE_FILES) do
@@ -618,18 +899,24 @@ local function install_update()
     return nil
 end
 
----@ffi
---- Runs only when the user presses the update button. Returns "" on success, otherwise the reason.
----@return string
-function installUpdate()
+local function try_install(background)
     if installed ~= "" then return "" end
-    local problem = install_update()
+    if installing then return "جاري التحديث" end
+    installing = true
+    local problem = install_update(background)
+    installing = false
     if problem then
         logger:warn("update to " .. newer .. " not installed")
         return problem
     end
     logger:info("updated to " .. installed .. ", restart Steam to use it")
     return ""
+end
+
+---@ffi
+---@return string
+function installUpdate()
+    return try_install(false)
 end
 
 ---@ffi
@@ -645,7 +932,7 @@ end
 --- {"current": this version, "version": newer version or "", "ready": true once its files are in place}
 ---@return string
 function getUpdate()
-    return cjson.encode({ current = VERSION, version = newer, ready = installed ~= "" })
+    return cjson.encode({ current = VERSION, version = newer, ready = installed ~= "", auto = automatic(), busy = installing })
 end
 
 ---@ffi
@@ -662,9 +949,13 @@ function pollAlerts()
     end
     load_wish()
     if wish.pct > 0 and #wish.ids > 0 and (sweep or now >= next_wish) then sweep_step() end
-    if installed == "" and now >= next_update_check then
+    if installed == "" and not installing and now >= next_update_check then
         next_update_check = now + 6 * 60 * 60
-        if not check_update() then next_update_check = now + 60 * 60 end
+        if not check_update() then
+            next_update_check = now + 60 * 60
+        elseif newer ~= "" and automatic() then
+            if try_install(true) ~= "" then next_update_check = now + 60 * 60 end
+        end
     end
     if #queue == 0 then return "" end
     local out = cjson.encode(queue)
