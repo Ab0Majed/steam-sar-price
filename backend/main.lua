@@ -5,7 +5,7 @@ local cjson      = require("json") -- for encode only; see "Reading JSON"
 local fs         = require("fs")
 local utils      = require("utils")
 
-local VERSION = "2.6.1" -- keep in step with plugin.json and installer/setup.iss
+local VERSION = "2.6.4" -- keep in step with plugin.json and installer/setup.iss
 local REPO = "Ab0Majed/steam-sar-price"
 
 -- Reading JSON -------------------------------------------------------------------------------------
@@ -119,6 +119,16 @@ local function shorten(s, max)
     return s:sub(1, max)
 end
 
+-- Keep exactly one return value. A missing setting can return nothing or
+-- nil plus an error, which must never become tonumber's optional base.
+local function numericSetting(key, minValue, maxValue)
+    local raw = millennium.config.get(key)
+    if type(raw) ~= "string" and type(raw) ~= "number" then return nil end
+    local n = tonumber(raw)
+    if n and n >= minValue and n <= maxValue and n % 1 == 0 then return n end
+    return nil
+end
+
 local MAX_AGE = 6 * 60 * 60 -- refresh rates every 6 hours
 
 -- Both sources give "how many X is 1 SAR". No key and no account data is sent.
@@ -156,7 +166,7 @@ function getRates()
     local now = os.time()
     if not cached then
         cached = millennium.config.get("rates_v2")
-        cached_at = tonumber(millennium.config.get("rates_v2_at")) or 0
+        cached_at = numericSetting("rates_v2_at", 0, now) or 0
         if type(cached) ~= "string" then cached, cached_at = nil, 0 end
     end
     if cached and now - cached_at < MAX_AGE then return cached end
@@ -274,17 +284,18 @@ local function historyLow(id, cc, currency, key)
     if type(gid) ~= "string" or not gid:match("^[%x%-]+$") then return end
     local rows = decode(readURL(base .. "history/v2?id=" .. gid .. "&country=" .. cc:upper()
         .. "&shops=61&since=2003-09-12T00%3A00%3A00Z&key=" .. key))
-    local low
+    local low, high
     for _, row in ipairs(rows or {}) do
         if type(row) == "table" and table_or(row.shop, {}).id == 61 then
             local p = table_or(table_or(row.deal, {}).price, {})
-            if p.currency == currency and type(p.amount) == "number" and p.amount >= 0 then
+            if p.currency == currency and type(p.amount) == "number" and p.amount >= 0 and p.amount <= 1e10 then
                 local cents = math.floor(p.amount * 100 + 0.5)
                 if not low or cents < low then low = cents end
+                if not high or cents > high then high = cents end
             end
         end
     end
-    return low
+    return low, high
 end
 
 local function validKey(key)
@@ -390,9 +401,15 @@ function priceHistory(data)
     if not p or type(p.id) ~= "string" or #p.id > 10 or not p.id:match("^%d+$")
         or type(p.cc) ~= "string" or not p.cc:match("^%l%l$")
         or type(p.currency) ~= "string" or not p.currency:match("^%u%u%u$")
-        or type(p.final) ~= "number" or p.final <= 0 or p.final > 1e12 then return "" end
+        or type(p.final) ~= "number" or p.final <= 0 or p.final > 1e12 or p.final % 1 ~= 0 then return "" end
     local name = "low_" .. p.cc .. "_" .. p.currency .. "_" .. p.id
-    local prev = tonumber(millennium.config.get(name))
+    local prev = numericSetting(name, 1, 1e12)
+    -- The old minimum is also a real observation. A second timestamp alone
+    -- proves nothing about a price drop. Never count a crossed-out list price.
+    local highKey = "high_" .. p.cc .. "_" .. p.currency .. "_" .. p.id
+    local priorHigh = numericSetting(highKey, 1, 1e12)
+    local high = math.max(priorHigh or 0, prev or 0, p.final)
+    if high ~= priorHigh then millennium.config.set(highKey, high) end
     local low = math.min(prev or p.final, p.final)
     if low ~= prev then millennium.config.set(name, low) end
     local manualKey = "manual_" .. name
@@ -400,8 +417,8 @@ function priceHistory(data)
         if type(p.manual) ~= "number" or p.manual < -1 or p.manual > 1e12 or p.manual%1 ~= 0 then return "" end
         millennium.config.set(manualKey, p.manual)
     end
-    local manual = tonumber(millennium.config.get(manualKey))
-    local out = {low=low, first=not prev}
+    local manual = numericSetting(manualKey, 0, 1e12)
+    local out = {low=low, first=not prev, high=high}
     if manual and manual >= 0 then
         out.manual = manual
         out.low = math.min(low, manual)
@@ -410,15 +427,17 @@ function priceHistory(data)
         out.shared = sharedPrice(p.id)
         if out.shared then
             out.low = math.min(out.low,out.shared.low)
+            out.high = math.max(out.high,out.shared.low)
         else
             out.sharedMissing = true
         end
     end
     local key = millennium.config.get("itadKey")
     if validKey(key) then
-        local historical = historyLow(p.id, p.cc, p.currency, key)
+        local historical, highest = historyLow(p.id, p.cc, p.currency, key)
         if historical then
             out.low = math.min(out.low, historical)
+            out.high = math.max(out.high, highest)
             out.itad = historical
             out.history = true
         else
@@ -778,7 +797,8 @@ end
 -- Update check ------------------------------------------------------------------------------------
 -- New stable releases are enabled on the next normal Steam launch.
 local function automatic()
-    return millennium.config.get("disableAutoUpdate") ~= true
+    -- Older releases opted everyone in. Only an explicit choice here enables it.
+    return millennium.config.get("autoUpdateOptIn") == true
 end
 
 ---@ffi
@@ -786,8 +806,8 @@ end
 ---@return boolean
 function setAutoUpdate(enabled)
     if type(enabled) ~= "boolean" then return false end
-    millennium.config.set("disableAutoUpdate",not enabled)
-    return true
+    millennium.config.set("autoUpdateOptIn", enabled)
+    return automatic() == enabled
 end
 
 local installing = false

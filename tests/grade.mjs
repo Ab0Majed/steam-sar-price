@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import { grade } from '../webkit/grade.ts';
+const green = '#85e4b2';
+assert.deepEqual(grade(100,100,100,100), ['السعر الحالي','#9cdbff']);
+assert.equal(grade(100,100,150,100)[1], green);
+assert.equal(grade(100,100,100,150)[1], green);
+assert.equal(grade(100,110)[1], '#9cdbff');
+assert.equal(grade(100,100,150,100,Date.now()-1000)[1], '#9cdbff');
+assert.equal(grade(115,100,150,150)[1], '#ffd67c');
+assert.equal(grade(116,100,150,150)[1], '#ffaaa2');
+console.log('Price grading OK');
