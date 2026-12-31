@@ -1,6 +1,6 @@
 import { makeConverter, markPrice, type Converter } from './prices';
 import type { Rates } from './prices';
-import { markCapsule, showBanner, showHistoryLink, type Family } from './family';
+import { markCapsule, showBanner, type Family } from './family';
 import { guardAddToCart, warnInCart } from './guard';
 
 const CSS = `
@@ -20,8 +20,6 @@ const CSS = `
 /* Keep clear of Steam's own LIVE tag, which uses the same corner. */
 a:has(.broadcast_live_stream_icon) [data-sar-family]::before{top:34px}
 #sar-family-banner{margin:0 0 14px;padding:11px 16px;border-radius:4px;background:#1a7f5a;color:#fff;font-size:15px;font-weight:600;direction:rtl;text-align:right}
-#sar-history{display:inline-block;margin:0 0 14px;padding:7px 14px;border-radius:4px;background:#2a475e;color:#c7e6f7;font-size:13px;font-weight:600;direction:rtl;text-decoration:none}
-#sar-history:hover{background:#35617f;color:#fff}
 /* Hide switch: list rows disappear; picture cards fade so Steam's carousels keep their layout. */
 [data-sar-hide] [data-sar-card=row]{display:none!important}
 [data-sar-hide] [data-sar-card=card]{opacity:.08!important;filter:grayscale(1);transition:opacity .15s}
@@ -47,7 +45,6 @@ export function start(onScan: () => void = () => {}) {
 			markPrice(scope, convert, only);
 			root.querySelectorAll('*').forEach((e) => markPrice(e, convert!, only));
 		}
-		showHistoryLink();
 		if (family?.size) {
 			const own = root.closest<HTMLAnchorElement>('a[href*="/app/"]');
 			if (own) markCapsule(own, family);

@@ -1,5 +1,5 @@
 ﻿; SAR Price + Family - Inno Setup 6
-#define Ver "2.6.4"
+#define Ver "2.6.5"
 
 [Setup]
 AppId=SarPriceSteam
@@ -60,7 +60,9 @@ ConfirmUninstall=متأكد تبي تحذف %1؟
 UninstalledAll=‫انحذفت %1. أعد تشغيل Steam عشان تختفي من المتجر.‬
 
 [Files]
+Source: "..\PLAYTIMES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\plugin.json"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\backend\playtimes.tsv"; DestDir: "{app}\backend"; Flags: ignoreversion
 Source: "..\backend\main.lua"; DestDir: "{app}\backend"; Flags: ignoreversion
 Source: "Dist\index.js"; DestDir: "{app}\.millennium\Dist"; Flags: ignoreversion
 Source: "Dist\webkit.js"; DestDir: "{app}\.millennium\Dist"; Flags: ignoreversion
@@ -197,3 +199,4 @@ begin
     WizardForm.FinishedLabel.Caption := '‫الإضافة تركّبت، وباقي تفعّلها بنفسك:‬' + #13#10#13#10 +
       '‫افتح Steam، ثم إعدادات Millennium، ثم Plugins، وفعّل SAR Price + Family.‬';
 end;
+

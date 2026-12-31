@@ -5,7 +5,7 @@ local cjson      = require("json") -- for encode only; see "Reading JSON"
 local fs         = require("fs")
 local utils      = require("utils")
 
-local VERSION = "2.6.4" -- keep in step with plugin.json and installer/setup.iss
+local VERSION = "2.6.5" -- keep in step with plugin.json and installer/setup.iss
 local REPO = "Ab0Majed/steam-sar-price"
 
 -- Reading JSON -------------------------------------------------------------------------------------
@@ -955,6 +955,50 @@ function getUpdate()
     return cjson.encode({ current = VERSION, version = newer, ready = installed ~= "", auto = automatic(), busy = installing })
 end
 
+-- The 2.6.4 updater only installs the four core files. Manage data separately.
+-- Keep the snapshot tag pinned until build_index.py generates a new snapshot.
+local DATA_TAG, DATA_SIZE, SUM_A, SUM_B = "v2.6.5", 4067794, 8948, 54318
+local playtimes, pendingData
+local retryDataAt, loadingData = 0, false
+
+-- Detect incomplete downloads and accidental corruption before replacing data.
+local function validData(raw)
+    if type(raw) ~= "string" or #raw ~= DATA_SIZE then return false end
+    local a, b, byte = 1, 0, string.byte
+    for i = 1, #raw do
+        a = (a + byte(raw, i)) % 65521
+        b = (b + a) % 65521
+    end
+    return a == SUM_A and b == SUM_B
+end
+
+local function ensureData()
+    if playtimes or pendingData or loadingData or os.time() < retryDataAt then return end
+    local folder = utils.get_backend_path()
+    if type(folder) ~= "string" or folder == "" then return end
+    loadingData = true
+    retryDataAt = os.time() + 300
+    local path = folder .. "/playtimes.tsv"
+    local old = utils.read_file(path)
+    if validData(old) then
+        pendingData = old
+    else
+        local url = "https://raw.githubusercontent.com/" .. REPO .. "/" .. DATA_TAG .. "/backend/playtimes.tsv"
+        local response = http.get(url, { timeout = 30, headers = { ["User-Agent"] = "steam-sar-price/" .. VERSION } })
+        if response and response.status == 200 and validData(response.body) then
+            pendingData = response.body
+            if not utils.write_file(path, pendingData) or utils.read_file(path) ~= pendingData then
+                if type(old) == "string" then utils.write_file(path, old) end
+                logger:warn("Playtime data is available in memory only")
+            end
+        else
+            logger:warn("Playtime data unavailable. Retrying in five minutes.")
+        end
+    end
+    loadingData = false
+end
+
+
 ---@ffi
 --- Called every few seconds by the Steam client. Checks prices when due; returns a JSON list to show, or "".
 ---@return string
@@ -977,6 +1021,7 @@ function pollAlerts()
             if try_install(true) ~= "" then next_update_check = now + 60 * 60 end
         end
     end
+    if #queue == 0 and installed == "" and not installing then ensureData() end
     if #queue == 0 then return "" end
     local out = cjson.encode(queue)
     queue = {}
@@ -1031,6 +1076,49 @@ function testAlert(data)
     return true
 end
 
+-- Fetch only Valve's public calendar, at most once per day after success.
+local calendar, nextCalendar = "", 0
+---@ffi
+---@return string
+function getSeasonalSales()
+    local now = os.time()
+    if now >= nextCalendar then
+        nextCalendar = now + 3600
+        local html = get("https://partner.steamgames.com/doc/marketing/discounts/seasonalsales?l=english")
+        if html and #html < 2000000 then
+            local rows = {}
+            for season, year, dates in html:gmatch("<strong>(%a+) Sale (%d%d%d%d)</strong>%s*|%s*([^<]+)</h2>") do
+                if #dates < 90 then rows[#rows+1] = season .. " " .. year .. " " .. dates end
+            end
+            if #rows > 0 then
+                calendar = table.concat(rows, "\n")
+                nextCalendar = now + 86400
+            end
+        end
+    end
+    return calendar
+end
+
+-- Load the compact title index only when a store game page needs it.
+---@ffi
+---@param title string
+---@return string
+function getPlaytimes(title)
+    if type(title) ~= "string" or #title > 1024 then return "[]" end
+    if not playtimes then
+        ensureData()
+        if not pendingData then return '{"retry":true}' end
+        local raw = pendingData
+        pendingData = nil
+        playtimes = {}
+        for line in raw:gmatch("[^\r\n]+") do
+            local key, rows = line:match("^([^\t]+)\t(.+)$")
+            if key and rows then playtimes[key] = rows end
+        end
+    end
+    return playtimes[title] or "[]"
+end
+
 return {
     on_load = function()
         logger:info("SAR Price loaded, Millennium " .. millennium.version())
@@ -1038,3 +1126,5 @@ return {
     end,
     on_unload = function() end,
 }
+
+

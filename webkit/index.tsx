@@ -1,3 +1,4 @@
+import { startPlaytimes } from './playtimes';
 import { REGIONS } from './currencies';
 import { callable } from '@steambrew/webkit';
 import { startDeal, historySettings } from './deal';
@@ -83,10 +84,12 @@ export default async function WebkitMain() {
 		wishChanged = wishlist.settingsChanged;
 		const alerts = startAlerts(() => ({ to: settings.to, cc: countryOf(settings.region) }), panel.showAlerts);
 		if (location.hostname === 'store.steampowered.com') {
-			deal = startDeal(() => ({cc:countryOf(settings.region),to:settings.to,rates}), alerts.preset);
+			const showPlaytimes = startPlaytimes();
+            deal = startDeal(() => ({cc:countryOf(settings.region),to:settings.to,rates}), alerts.preset);
 			historySettings(panel.historyBox,deal.refresh);
 			onScan = () => {
 				deal?.mount();
+                showPlaytimes();
 				alerts.mount();
 				// One game can appear in several places on a page; count it once.
 				const ids = Array.from(document.querySelectorAll('[data-sar-card]'), (c) => familyIdOf(c));
@@ -113,3 +116,4 @@ export default async function WebkitMain() {
 	}
 	panel?.showFamily('تعذر الجلب من مكتبة ستيم');
 }
+

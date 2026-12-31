@@ -1,0 +1,27 @@
+import json,unicodedata,re,sys
+from pathlib import Path
+from collections import defaultdict
+data=json.loads(Path(sys.argv[1]).read_text(encoding="utf8"))
+groups=defaultdict(list)
+for gid,g in data["games"].items():
+    key=unicodedata.normalize("NFKC",re.sub("[\u2122\u00ae]","",g["title"])).lower()
+    key=" ".join(re.sub("[\u2018\u2019]","'",key).split())
+    if not key: continue
+    groups[key].append([int(gid),g["year"],g["main_story"],g["main_plus_sides"],g["completionist"],g["all_styles"],g["single_player"],g["co_op"],g["versus"]])
+with (Path(__file__).parent/"backend/playtimes.tsv").open("w",encoding="utf8",newline="\n") as f:
+    for key,rows in sorted(groups.items()):
+        f.write(key+"\t"+json.dumps(rows,separators=(",",":"))+"\n")
+print(len(groups))
+
+# Keep the download tag and integrity checks in sync with the packaged snapshot.
+import zlib
+backend=Path(__file__).parent/"backend"
+version=json.loads((backend.parent/"plugin.json").read_text(encoding="utf8"))["version"]
+payload=(backend/"playtimes.tsv").read_bytes()
+checksum=zlib.adler32(payload)
+main=backend/"main.lua"
+line=f'local DATA_TAG, DATA_SIZE, SUM_A, SUM_B = "v{version}", {len(payload)}, {checksum & 65535}, {checksum >> 16}'
+updated,count=re.subn(r'(?m)^local DATA_TAG, DATA_SIZE, SUM_A, SUM_B = .*$',line,main.read_text(encoding="utf8"))
+if count!=1:
+    raise RuntimeError("Cannot update the playtime snapshot metadata.")
+main.write_bytes(updated.encode("utf8"))

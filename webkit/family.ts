@@ -52,15 +52,3 @@ export function showBanner(family: Family) {
 	div.textContent = 'هذي اللعبة موجودة في الفاملي' + (owners ? ` — عند: ${owners}` : '');
 	target.parentElement!.insertBefore(div, target);
 }
-
-/** Link to the game's full price history. SteamDB lists the lowest recorded price per currency. */
-export function showHistoryLink() {
-	const id = appIdOf(location.href);
-	const target = document.querySelector('#game_area_purchase');
-	if (!id || !target?.querySelector('.game_purchase_price, .discount_final_price') || document.getElementById('sar-history')) return;
-	const a = document.createElement('a');
-	a.id = 'sar-history';
-	a.href = `steam://openurl_external/https://steamdb.info/app/${id}/`;
-	a.textContent = 'أقل سعر وصلته اللعبة (SteamDB) ↗';
-	target.parentElement!.insertBefore(a, target);
-}

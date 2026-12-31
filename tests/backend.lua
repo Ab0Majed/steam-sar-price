@@ -26,6 +26,7 @@ package.loaded.json={encode=function(v)
 end}
 local hits=0
 package.loaded.http={get=function(url)
+ if url:find('/backend/playtimes.tsv',1,true) then return nil end
  local function ok(body)return {status=200,body=body} end
  if url=='https://raw.githubusercontent.com/Ab0Majed/steam-sar-data/main/india/v1/108.json' then
    hits=hits+1
