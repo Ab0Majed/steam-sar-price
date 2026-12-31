@@ -16,7 +16,7 @@ const getUpdate = callable<[], string>('getUpdate');
 const installUpdate = callable<[], string>('installUpdate');
 const requestRestart = callable<[], boolean>('requestRestart');
 const getSettings = callable<[], string>('getSettings');
-const saveSettings = callable<[{ hide: boolean; only: boolean; region: string; to: string }], boolean>('saveSettings');
+const saveSettings = callable<[{ cartPair: boolean; hide: boolean; only: boolean; region: string; to: string }], boolean>('saveSettings');
 
 export default async function WebkitMain() {
 	if (window.top !== window && !/steampowered\.com$/.test(location.hostname)) return;
@@ -43,14 +43,14 @@ export default async function WebkitMain() {
 					settings = next;
 					apply();
 					wishChanged();
-					saveSettings({ hide: next.hide, only: next.only, region: next.region, to: next.to }).catch((e: unknown) => console.error('[SAR Price] save failed', e));
+					saveSettings({ cartPair: next.cartPair, hide: next.hide, only: next.only, region: next.region, to: next.to }).catch((e: unknown) => console.error('[SAR Price] save failed', e));
 				})
 			: null;
 	let deal: ReturnType<typeof startDeal> | undefined;
 	let wishChanged = () => {};
 	const apply = () => {
 		ui.setHide(settings.hide);
-		if (rates) ui.setRates(rates, currencyOf(settings.region), settings.to, settings.only);
+		if (rates) ui.setRates(rates, currencyOf(settings.region), settings.to, settings.only, settings.cartPair);
 		deal?.draw();
 		panel?.showRate(rates, settings);
 	};

@@ -6,6 +6,8 @@ import { guardAddToCart, warnInCart } from './guard';
 const CSS = `
 [data-sar]{white-space:nowrap}
 [data-sar]::after{content:attr(data-sar);display:inline-block;margin-left:7px;padding:0 6px;border-radius:3px;background:#1d4a3c;color:#8ff0c6;font-size:.86em;font-weight:600;line-height:1.3;white-space:nowrap;direction:rtl;unicode-bidi:isolate;text-decoration:none;text-shadow:none}
+[data-sar-pair]::after{direction:ltr;unicode-bidi:isolate;margin-inline-start:4px;padding:1px 4px;font-size:.9em}
+[data-sar-pair]{white-space:normal}
 /* Narrow capsules: drop the struck-through price to make room. */
 .sale_capsule .discount_prices:has([data-sar]) .discount_original_price{display:none}
 .sale_capsule [data-sar]::after{margin-left:5px;padding:0 4px}
@@ -28,6 +30,7 @@ a:has(.broadcast_live_stream_icon) [data-sar-family]::before{top:34px}
 export function start(onScan: () => void = () => {}) {
 	let convert: Converter | null = null;
 	let only = false;
+    let paired: Converter | null = null;
 	let family: Family | null = null;
 	const queue = new Set<Element>();
 	let timer = 0;
@@ -41,9 +44,11 @@ export function start(onScan: () => void = () => {}) {
 		if (convert) {
 			// The parent is included so an old/new price pair is judged together.
 			const scope = root.parentElement ?? root;
-			for (const c of Array.from(scope.children)) markPrice(c, convert, only);
-			markPrice(scope, convert, only);
-			root.querySelectorAll('*').forEach((e) => markPrice(e, convert!, only));
+            const cart = location.hostname === 'store.steampowered.com' && /^\/cart(?:\/|$)/.test(location.pathname) ? paired : null;
+            const paint = (el: Element) => markPrice(el, convert!, only, cart);
+			for (const c of Array.from(scope.children)) paint(c);
+			paint(scope);
+			root.querySelectorAll('*').forEach(paint);
 		}
 		if (family?.size) {
 			const own = root.closest<HTMLAnchorElement>('a[href*="/app/"]');
@@ -85,7 +90,9 @@ export function start(onScan: () => void = () => {}) {
 
 	return {
 		setHide(on: boolean) { document.documentElement.toggleAttribute('data-sar-hide', on && !inCart); },
-		setRates(r: Rates, from: string, to: string, replace: boolean) { only = replace; convert = makeConverter(r, from, to); add(document.body); },
+		setRates(r: Rates, from: string, to: string, replace: boolean, cartPair = false) {
+            paired = cartPair ? makeConverter(r, 'INR', 'SAR') : null;
+            only = replace; convert = makeConverter(r, from, to); add(document.body); },
 		setFamily(f: Family) { family = f; add(document.body); },
 	};
 }

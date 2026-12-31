@@ -5,7 +5,7 @@ local cjson      = require("json") -- for encode only; see "Reading JSON"
 local fs         = require("fs")
 local utils      = require("utils")
 
-local VERSION = "3.0.0" -- keep in step with plugin.json and installer/setup.iss
+local VERSION = "3.0.1" -- keep in step with plugin.json and installer/setup.iss
 local REPO = "Ab0Majed/steam-sar-price"
 
 -- Reading JSON -------------------------------------------------------------------------------------
@@ -190,22 +190,24 @@ function getSettings()
     local region, to = millennium.config.get("region"), millennium.config.get("to")
     if type(region) ~= "string" or type(to) ~= "string" then return "{}" end
     return cjson.encode({ region = region, to = to, hide = millennium.config.get("hide") == true,
-        only = millennium.config.get("only") == true })
+        only = millennium.config.get("only") == true, cartPair = millennium.config.get("cartPair") == true })
 end
 
 ---@ffi
 --- Arguments arrive in alphabetical order of their names.
+---@param cartPair boolean
 ---@param hide boolean
 ---@param only boolean
 ---@param region string
 ---@param to string
 ---@return boolean
-function saveSettings(hide, only, region, to)
+function saveSettings(cartPair, hide, only, region, to)
     if type(region) ~= "string" or #region > 100 or type(to) ~= "string" or not to:match("^%u%u%u$") then return false end
     millennium.config.set("region", region)
     millennium.config.set("to", to)
     millennium.config.set("hide", hide == true)
     millennium.config.set("only", only == true)
+    millennium.config.set("cartPair", cartPair == true)
     return true
 end
 
@@ -957,7 +959,7 @@ end
 
 -- The 2.6.4 updater only installs the four core files. Manage data separately.
 -- Keep the snapshot tag pinned until build_index.py generates a new snapshot.
-local DATA_TAG, DATA_SIZE, SUM_A, SUM_B = "v3.0.0", 5048754, 51023, 55448
+local DATA_TAG, DATA_SIZE, SUM_A, SUM_B = "v3.0.1", 5048758, 51092, 9570
 local playtimes, pendingData
 local retryDataAt, loadingData = 0, false
 

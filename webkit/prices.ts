@@ -59,6 +59,7 @@ const isBarePrice = (el: Element | null, convert: Converter) => {
 const clear = (el: HTMLElement) => {
 	if (!el.hasAttribute('data-sar')) return;
 	el.removeAttribute('data-sar');
+    el.removeAttribute('data-sar-pair');
 	el.removeAttribute('data-sar-as');
 	el.style.removeProperty('--sar-fs');
 };
@@ -67,11 +68,24 @@ const clear = (el: HTMLElement) => {
  * The converted value is painted with CSS ::after, so Steam's own (React) DOM is never altered.
  * only = false: a badge next to Steam's price. only = true: Steam's price is hidden and ours takes its place.
  */
-export function markPrice(node: Element, convert: Converter, only: boolean) {
+export function markPrice(node: Element, convert: Converter, only: boolean, cart: Converter | null = null) {
 	if (SKIP.has(node.tagName)) return;
 	const el = node as HTMLElement;
 	const text = ownText(el);
-	const found = text && text.length <= 60 && !el.matches('.discount_aria_label') ? convert(text) : null;
+	// Keep Steam's original price in place. Recommendations and wallet keep store settings.
+    if (cart && text.length <= 60 && /₹|\bINR\b/i.test(text) &&
+        !el.closest('#global_header, #global_actions, .discount_aria_label, .sale_capsule, .store_capsule, .store_capsule_frame, a[href*="/app/"], [class*="recommend" i], [class*="capsule" i]')) {
+        const pair = cart(text.replace(/\bINR\b/ig,'₹'));
+        if (pair && pair.replaced === pair.value) {
+            if (el.hasAttribute('data-sar-as')) clear(el);
+            const amount = '= ' + pair.value;
+            if (el.getAttribute('data-sar') !== amount) el.setAttribute('data-sar', amount);
+            el.setAttribute('data-sar-pair','');
+            return;
+        }
+    }
+    if (el.hasAttribute('data-sar-pair')) clear(el);
+    const found = text && text.length <= 60 && !el.matches('.discount_aria_label') ? convert(text) : null;
 	if (!found) return clear(el);
 	const old = el.matches('.discount_original_price, .StoreOriginalPrice, strike, s') ||
 		(found.replaced === found.value && isBarePrice(el.nextElementSibling, convert));

@@ -31,7 +31,7 @@ https://github.com/Austrum-lab/steam-appdb
 The mapping was filtered and matched with the playtime snapshot by title, platform,
 release year, developer and publisher where available. It includes manual corrections.
 The derived ID mapping is supplied under GPL-3.0, separately from the plugin code.
-Editable mapping and index builder: https://github.com/Ab0Majed/steam-sar-price/tree/v3.0.0
+Editable mapping and index builder: https://github.com/Ab0Majed/steam-sar-price/tree/v3.0.1
 A base-game estimate may differ from the specific edition.
 
                     GNU GENERAL PUBLIC LICENSE

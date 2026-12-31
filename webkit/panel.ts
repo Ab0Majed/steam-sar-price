@@ -5,7 +5,7 @@ import { format, type Rates } from './prices';
 import { describeAlert, type Alerts } from './alerts';
 import { WISH_CSS } from './wishlist';
 
-export type Settings = { region: string; to: string; hide: boolean; only: boolean }; // region = index into REGIONS, by country name
+export type Settings = { region: string; to: string; hide: boolean; cartPair: boolean; only: boolean }; // region = index into REGIONS, by country name
 
 export const currencyOf = (region: string) => (REGIONS.find((r) => r[0] === region) ?? REGIONS[0])[1];
 export const countryOf = (region: string) => (REGIONS.find((r) => r[0] === region) ?? REGIONS[0])[2];
@@ -15,6 +15,7 @@ export function cleanSettings(s: any): Settings {
 		to: s?.to in TARGETS ? s.to : 'SAR',
 		hide: s?.hide === true,
 		only: s?.only === true,
+        cartPair: s?.cartPair === true,
 	};
 }
 
@@ -73,6 +74,7 @@ export function mountPanel(settings: Settings, onChange: (s: Settings) => void) 
 <label>دولة حسابك في ستيم<select id="from">${options(REGIONS.map(([n, c]) => [n, `${n} — ${c}`]), settings.region)}</select></label>
 <label>اعرض السعر بعملة<select id="to">${options(Object.entries(TARGETS).map(([c, [n]]) => [c, `${n} — ${c}`]), settings.to)}</select></label>
 <label class="check"><input type="checkbox" id="only"${settings.only ? ' checked' : ''}>اعرض عملتي بس، وأخفِ سعر ستيم</label>
+<label class="check" title="يعرض السعرين في سلة المشتريات فقط، دون تغيير عملة الدفع"><input type="checkbox" id="cartPair"${settings.cartPair ? ' checked' : ''}>السلة فقط · اعرض الروبية ومقابلها بالريال</label>
 <div class="rate" id="rate">جاري جلب سعر الصرف…</div><div class="family" id="family">الفاملي: جاري الجلب…</div><div id="seasons"></div><details id="hist"></details><div class="wish" id="wish"></div><div class="alerts" id="alerts"></div><label class="check" style="margin-top:12px"><input id="autoUpdate" type="checkbox" disabled>تحديث الإضافة تلقائيًا</label><div id="update" hidden><button class="update" id="go"></button><div class="family" id="gonote"></div></div><div class="ver" id="ver"></div></div>
 <div class="bar"><button id="b" aria-expanded="false" aria-controls="p" aria-label="إعدادات تحويل العملة" title="تحويل العملة"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 9 6.5l5 5"/></svg></button><button id="h" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg><i id="n"></i></button></div></div>`;
 	const $ = <T extends HTMLElement>(id: string) => root.getElementById(id) as T;
@@ -89,6 +91,7 @@ export function mountPanel(settings: Settings, onChange: (s: Settings) => void) 
 	const from = $<HTMLSelectElement>('from');
 	const to = $<HTMLSelectElement>('to');
 	const only = $<HTMLInputElement>('only');
+    const cartPair = $<HTMLInputElement>('cartPair');
 	let hide = settings.hide;
 	let hidden = 0;
 	const paintHide = () => {
@@ -98,7 +101,7 @@ export function mountPanel(settings: Settings, onChange: (s: Settings) => void) 
 		$('h').setAttribute('aria-label', $('h').title);
 	};
 	paintHide();
-	const changed = () => onChange({ region: from.value, to: to.value, hide, only: only.checked });
+	const changed = () => onChange({ region: from.value, to: to.value, hide, cartPair: cartPair.checked, only: only.checked });
 	$('h').onclick = () => {
 		hide = !hide;
 		paintHide();
@@ -107,7 +110,7 @@ export function mountPanel(settings: Settings, onChange: (s: Settings) => void) 
 	const refreshGifts = location.hostname === 'store.steampowered.com'
         ? startGifts(root,()=>countryOf(from.value),()=>toggle(false)) : null;
     from.onchange = () => {changed();void refreshGifts?.();};
-    to.onchange = only.onchange = changed;
+    to.onchange = only.onchange = cartPair.onchange = changed;
 	document.body.appendChild(host);
 
 	const showFamily = (text: string) => void ($('family').textContent = `الفاملي: ${text}`);
