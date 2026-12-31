@@ -15,22 +15,26 @@ function duration(h:number) {
 
 export function startPlaytimes(request = lookup) {
     let last = '', host:HTMLElement|undefined, sequence = 0;
+    let lastTarget:Element|null = null;
     return function mount() {
         const id = appIdOf(location.href);
         const target = document.querySelector('#game_area_purchase');
         const title = keyOf(document.querySelector('#appHubAppName')?.textContent || '');
         const year = document.querySelector('.release_date .date')?.textContent?.match(/\b(?:19|20)\d{2}\b/)?.[0];
-        const key = id && target && title ? JSON.stringify([id,title,year]) : '';
-        if (last === key && (!host || host.isConnected)) return;
+        const key = id && target ? JSON.stringify([id,title,year]) : '';
+        if (last === key && lastTarget === target && (!host || host.isConnected)) return;
+        lastTarget = target;
         last = key;
         const token = ++sequence;
         host?.remove();
         host = undefined;
         if (!key || !target) return;
-        request({title}).then(raw => {
+        request({title: id + "\t" + title}).then(raw => {
             if (token !== sequence || !target.isConnected || appIdOf(location.href) !== id) return;
-            const entries = reply<Row[] | {retry:boolean}>(raw);
-            if (entries && !Array.isArray(entries) && entries.retry) {
+            const response = reply<Row[] | {retry?:boolean; base?:boolean; rows?:Row[]}>(raw);
+            const base = !Array.isArray(response) && response?.base;
+            const entries = Array.isArray(response) ? response : response?.rows;
+            if (response && !Array.isArray(response) && response.retry) {
                 window.setTimeout(() => {
                     if (token === sequence) { last = ''; mount(); }
                 }, 30000);
@@ -55,6 +59,7 @@ export function startPlaytimes(request = lookup) {
               div{background:#091a2980;padding:9px 4px;border-radius:7px;text-align:center;font-size:12px;color:#bdcfdd}
               b{display:block;font-size:17px;color:#8fdfc1;margin-top:3px}
             </style><section><header>Estimated Completion Time</header><article></article></section>`;
+            if (base) root.querySelector('header')!.textContent = 'Estimated Completion Time (Base Game)';
             const grid = root.querySelector('article')!;
             times.forEach((h,i) => {
                 if (!h || h <= 0 || !labels[i] || (i >= 4 && times.slice(0,3).some(Boolean))) return;
@@ -66,6 +71,8 @@ export function startPlaytimes(request = lookup) {
                 grid.append(tile);
             });
             if (grid.childElementCount) { host = card; target.before(card); }
-        }).catch(() => { if (token === sequence) last = ''; });
+        }).catch(() => { if (token === sequence) window.setTimeout(() => {
+            if (token === sequence) { last = ''; mount(); }
+        }, 30000); });
     };
 }

@@ -5,7 +5,7 @@ local cjson      = require("json") -- for encode only; see "Reading JSON"
 local fs         = require("fs")
 local utils      = require("utils")
 
-local VERSION = "2.6.5" -- keep in step with plugin.json and installer/setup.iss
+local VERSION = "3.0.0" -- keep in step with plugin.json and installer/setup.iss
 local REPO = "Ab0Majed/steam-sar-price"
 
 -- Reading JSON -------------------------------------------------------------------------------------
@@ -957,7 +957,7 @@ end
 
 -- The 2.6.4 updater only installs the four core files. Manage data separately.
 -- Keep the snapshot tag pinned until build_index.py generates a new snapshot.
-local DATA_TAG, DATA_SIZE, SUM_A, SUM_B = "v2.6.5", 4067794, 8948, 54318
+local DATA_TAG, DATA_SIZE, SUM_A, SUM_B = "v3.0.0", 5048754, 51023, 55448
 local playtimes, pendingData
 local retryDataAt, loadingData = 0, false
 
@@ -972,6 +972,14 @@ local function validData(raw)
     return a == SUM_A and b == SUM_B
 end
 
+-- Text checkouts can convert the LF snapshot to CRLF.
+local function canonicalData(raw)
+    if type(raw) == "string" and #raw > DATA_SIZE and #raw <= DATA_SIZE * 2 then
+        return (raw:gsub("\r\n", "\n"))
+    end
+    return raw
+end
+
 local function ensureData()
     if playtimes or pendingData or loadingData or os.time() < retryDataAt then return end
     local folder = utils.get_backend_path()
@@ -980,14 +988,16 @@ local function ensureData()
     retryDataAt = os.time() + 300
     local path = folder .. "/playtimes.tsv"
     local old = utils.read_file(path)
-    if validData(old) then
-        pendingData = old
+    local localData = canonicalData(old)
+    if validData(localData) then
+        pendingData = localData
     else
         local url = "https://raw.githubusercontent.com/" .. REPO .. "/" .. DATA_TAG .. "/backend/playtimes.tsv"
         local response = http.get(url, { timeout = 30, headers = { ["User-Agent"] = "steam-sar-price/" .. VERSION } })
-        if response and response.status == 200 and validData(response.body) then
-            pendingData = response.body
-            if not utils.write_file(path, pendingData) or utils.read_file(path) ~= pendingData then
+        local incoming = response and response.status == 200 and canonicalData(response.body)
+        if validData(incoming) then
+            pendingData = incoming
+            if not utils.write_file(path, pendingData) or canonicalData(utils.read_file(path)) ~= pendingData then
                 if type(old) == "string" then utils.write_file(path, old) end
                 logger:warn("Playtime data is available in memory only")
             end
@@ -1111,11 +1121,32 @@ function getPlaytimes(title)
         local raw = pendingData
         pendingData = nil
         playtimes = {}
+        local byId = {}
         for line in raw:gmatch("[^\r\n]+") do
             local key, rows = line:match("^([^\t]+)\t(.+)$")
-            if key and rows then playtimes[key] = rows end
+            if key and rows then
+                if key:match("^@steam:%d+$") then
+                    local kind, gid = rows:match("^(%a+):(%d+)$")
+                    local row = gid and byId[gid]
+                    if not row then
+                        playtimes[key] = "[]"
+                    elseif kind == "base" then
+                        playtimes[key] = '{"base":true,"rows":[' .. row .. ']}'
+                    else
+                        playtimes[key] = "[" .. row .. "]"
+                    end
+                else
+                    playtimes[key] = rows
+                    for row in rows:gmatch("%[[%d%.,nul]+%]") do
+                        local gid = row:match("^%[(%d+),")
+                        if gid then byId[gid] = row end
+                    end
+                end
+            end
         end
     end
+    local app, name = title:match("^(%d+)\t(.*)$")
+    if app then return playtimes["@steam:" .. app] or playtimes[name] or "[]" end
     return playtimes[title] or "[]"
 end
 

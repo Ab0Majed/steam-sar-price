@@ -5,7 +5,7 @@ root=Path(__file__).resolve().parents[1]
 old=Path(sys.argv[1])
 paths={'installer/Dist/index.js':'.millennium/Dist/index.js','installer/Dist/webkit.js':'.millennium/Dist/webkit.js','backend/main.lua':'backend/main.lua','plugin.json':'plugin.json'}
 new={k:(root/k).read_bytes().decode() for k in paths}
-files={'plugin/'+v:(old/k).read_bytes().decode() for k,v in paths.items()}
+files={'plugin/'+v:((old/k) if (old/k).exists() else (old/v)).read_bytes().decode() for k,v in paths.items()}
 data=(root/'backend/playtimes.tsv').read_bytes().decode()
 tag='v'+json.loads(new['plugin.json'])['version']
 sha='a'*40
@@ -50,7 +50,7 @@ def launch():
     lua.execute(files['plugin/backend/main.lua'])
     return g
 g=launch()
-assert g.getUpdate().current=='2.6.4'
+assert g.getUpdate().current==json.loads((old/'plugin.json').read_text(encoding='utf-8-sig'))['version']
 assert g.pollAlerts()[1].update==tag[1:]
 assert g.installUpdate()==''
 assert g.requestRestart()
@@ -79,3 +79,13 @@ mode='writefail'
 g=launch()
 assert json.loads(g.getPlaytimes('enshrouded'))[0][0]==128121 and files[tsv]=='old'
 print('Write failure rollback and in-memory fallback passed')
+
+assert json.loads(g.getPlaytimes('1425110\tspace empires iv'))==[]
+assert json.loads(g.getPlaytimes('3321460\tchanged name'))[0][0]==94122
+assert json.loads(g.getPlaytimes('3240220\tchanged name'))['base']
+files[tsv]=data.replace('\n','\r\n')
+mode='missing'
+before=hits
+g=launch()
+assert json.loads(g.getPlaytimes('620\tchanged name'))[0][0]==7231 and hits==before
+print('Installment conflict, rename, base label and CRLF checks passed')

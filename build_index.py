@@ -11,7 +11,15 @@ for gid,g in data["games"].items():
 with (Path(__file__).parent/"backend/playtimes.tsv").open("w",encoding="utf8",newline="\n") as f:
     for key,rows in sorted(groups.items()):
         f.write(key+"\t"+json.dumps(rows,separators=(",",":"))+"\n")
-print(len(groups))
+    # The ID section follows the title section and reuses its numeric records.
+    seen=set()
+    for line in (Path(__file__).parent/"steam_mapping.tsv").read_text(encoding="utf8").splitlines():
+        app,gid,kind=line.split("\t")
+        assert app.isdigit() and app not in seen and kind in ("review","direct","base")
+        assert (kind=="review" and gid=="-") or gid in data["games"]
+        seen.add(app)
+        f.write("@steam:"+app+"\t"+kind+":"+gid+"\n")
+print(len(groups),len(seen))
 
 # Keep the download tag and integrity checks in sync with the packaged snapshot.
 import zlib

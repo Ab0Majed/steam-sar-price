@@ -1,10 +1,12 @@
 ﻿; SAR Price + Family - Inno Setup 6
-#define Ver "2.6.5"
+#define Ver "3.0.0"
 
 [Setup]
 AppId=SarPriceSteam
 AppName=SAR Price + Family
 AppVersion={#Ver}
+VersionInfoVersion={#Ver}
+VersionInfoProductVersion={#Ver}
 AppPublisher=Ab0Majed
 DefaultDirName={code:PluginDir}
 UsePreviousAppDir=no
