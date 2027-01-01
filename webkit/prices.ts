@@ -24,9 +24,10 @@ export type Converted = { value: string; replaced: string };
 export type Converter = (text: string) => Converted | null;
 
 /** `from` settles symbols shared by several currencies (¥, P, R); every other symbol is recognised by itself. */
-export function makeConverter(rates: Rates, from: string, to: string): Converter {
+export function makeConverter(rates: Rates, from: string, to: string, selectedOnly = false): Converter {
 	const map: Record<string, string> = { ...SYMBOLS };
 	if (from === 'CNY') map['¥'] = 'CNY';
+	if (selectedOnly) map[from] = from;
 	const suffix = alt(Object.keys(map));
 	if (from === 'PHP') map.P = 'PHP';
 	if (from === 'ZAR') map.R = 'ZAR';
@@ -36,7 +37,7 @@ export function makeConverter(rates: Rates, from: string, to: string): Converter
 		if (!m) return null;
 		const code = map[m[1] ?? m[4]];
 		const amount = parseAmount(m[2] ?? m[3], code);
-		if (code === to || !rates[code] || !rates[to] || !(amount > 0)) return null;
+		if ((selectedOnly && code !== from) || code === to || !rates[code] || !rates[to] || !(amount > 0)) return null;
 		const before = text.slice(0, m.index);
 		const sign = /-\s?$/.test(before) ? '-' : '';
 		const value = sign + format((amount / rates[code]) * rates[to], to);
@@ -73,9 +74,9 @@ export function markPrice(node: Element, convert: Converter, only: boolean, cart
 	const el = node as HTMLElement;
 	const text = ownText(el);
 	// Keep Steam's original price in place. Recommendations and wallet keep store settings.
-    if (cart && text.length <= 60 && /₹|\bINR\b/i.test(text) &&
+    if (cart && text.length <= 60 &&
         !el.closest('#global_header, #global_actions, .discount_aria_label, .sale_capsule, .store_capsule, .store_capsule_frame, a[href*="/app/"], [class*="recommend" i], [class*="capsule" i]')) {
-        const pair = cart(text.replace(/\bINR\b/ig,'₹'));
+        const pair = cart(text);
         if (pair && pair.replaced === pair.value) {
             if (el.hasAttribute('data-sar-as')) clear(el);
             const amount = '= ' + pair.value;

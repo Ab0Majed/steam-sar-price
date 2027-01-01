@@ -2,7 +2,7 @@ import { callable, toaster } from '@steambrew/client';
 import { format } from '../webkit/prices';
 import { reply } from '../webkit/reply';
 
-type Notice = { id: string; name: string; price?: number; to: string; off?: number; test?: boolean; update?: string; restart?: boolean; wish?: number; names?: string[] };
+type Notice = { club?:string; id: string; name: string; price?: number; to: string; off?: number; test?: boolean; update?: string; restart?: boolean; wish?: number; names?: string[] };
 
 const pollAlerts = callable<[], string>('pollAlerts');
 
@@ -61,8 +61,8 @@ async function show(n: Notice) {
 		return;
 	}
 	toaster.toast({
-		title: n.test ? 'تجربة التنبيه' : n.wish ? 'لعبة من أمنياتك وصلت خصمك 🔔' : 'وصل العرض اللي تبيه! 🔔',
-		body: n.test ? `كذا بيوصلك تنبيه ${n.name}` : describe(n),
+		title: n.club || (n.test ? 'تجربة التنبيه' : n.wish ? 'لعبة من أمنياتك وصلت خصمك 🔔' : 'وصل العرض اللي تبيه! 🔔'),
+		body: n.club&&!n.off ? n.name : n.test ? `كذا بيوصلك تنبيه ${n.name}` : describe(n),
 		duration: 15_000,
 		playSound: !played, // Steam's own sound is the fallback
 		onClick: () => client.URL.ExecuteSteamURL(`steam://store/${n.id}`),

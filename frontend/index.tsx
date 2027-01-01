@@ -1,4 +1,5 @@
 import { callable, definePlugin, Field } from '@steambrew/client';
+import { watchDesktop } from './desktop';
 import { watchAlerts } from './alerts';
 import { reply } from '../webkit/reply';
 import { watchFamily } from './family';
@@ -23,6 +24,7 @@ const Settings = () => {
 
 export default definePlugin(() => {
 	watchFamily();
+    watchDesktop();
 	watchAlerts();
 	return {
 		title: 'SAR Price + Family',

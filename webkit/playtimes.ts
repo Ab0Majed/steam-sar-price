@@ -8,9 +8,22 @@ const keyOf = (s:string) => s.replace(/[™®]/g,'').normalize('NFKC').toLowerCa
     .replace(/[‘’]/g,"'").replace(/\s+/g,' ').trim();
 
 function duration(h:number) {
-    if (h < 1) return Math.max(1, Math.round(h * 60)) + ' min';
-    const hours = Math.round(h * 2) / 2;
-    return String(hours).replace('.5','½') + (hours === 1 ? ' Hour' : ' Hours');
+    const minutes = Math.max(1, Math.round(h * 60));
+    if (minutes < 60) return minutes + (minutes === 1 ? ' Minute' : ' Minutes');
+    // Same steps as the source site: a half from 16 to 44 minutes, and whole hours only from 100 hours up.
+    const total = Math.floor(h * 60 + 1e-6);
+    const rest = total % 60;
+    const hours = Math.floor(total / 60) + (rest >= 45 ? 1 : 0);
+    const half = rest > 15 && rest < 45 && hours < 100;
+    return Math.max(1, hours) + (half ? '½' : '') + (hours <= 1 && !half ? ' Hour' : ' Hours');
+}
+
+// Pages without a purchase box (unreleased, delisted, region locked) still have the description column.
+function findTarget() {
+    const purchase = document.querySelector('#game_area_purchase');
+    if (purchase) return purchase;
+    return document.querySelector('.leftcol.game_description_column')?.firstElementChild
+        ?? document.querySelector('#game_area_description');
 }
 
 export function startPlaytimes(request = lookup) {
@@ -18,7 +31,8 @@ export function startPlaytimes(request = lookup) {
     let lastTarget:Element|null = null;
     return function mount() {
         const id = appIdOf(location.href);
-        const target = document.querySelector('#game_area_purchase');
+        const target = host?.isConnected && lastTarget?.isConnected && !document.querySelector('#game_area_purchase')
+            ? lastTarget : findTarget();
         const title = keyOf(document.querySelector('#appHubAppName')?.textContent || '');
         const year = document.querySelector('.release_date .date')?.textContent?.match(/\b(?:19|20)\d{2}\b/)?.[0];
         const key = id && target ? JSON.stringify([id,title,year]) : '';
@@ -31,7 +45,7 @@ export function startPlaytimes(request = lookup) {
         if (!key || !target) return;
         request({title: id + "\t" + title}).then(raw => {
             if (token !== sequence || !target.isConnected || appIdOf(location.href) !== id) return;
-            const response = reply<Row[] | {retry?:boolean; base?:boolean; rows?:Row[]}>(raw);
+            const response = reply<Row[] | {retry?:boolean; base?:boolean; title?:boolean; rows?:Row[]}>(raw);
             const base = !Array.isArray(response) && response?.base;
             const entries = Array.isArray(response) ? response : response?.rows;
             if (response && !Array.isArray(response) && response.retry) {
@@ -41,7 +55,10 @@ export function startPlaytimes(request = lookup) {
                 return;
             }
             if (!Array.isArray(entries)) return;
-            const matches = entries.length === 1 ? entries : entries.filter(r => r[1] === Number(year));
+            // A row found by title alone may be another game with the same name, so the year must agree.
+            const byTitle = !Array.isArray(response) && response?.title;
+            if (byTitle && document.querySelector('.game_area_dlc_bubble')) return;
+            const matches = entries.length === 1 && !byTitle ? entries : entries.filter(r => r[1] === Number(year));
             if (matches.length !== 1) return;
             const [gid, , ...times] = matches[0];
             if (!Number.isSafeInteger(gid) || gid <= 0) return;
@@ -52,12 +69,12 @@ export function startPlaytimes(request = lookup) {
             card.dir = 'ltr';
             const root = card.attachShadow({mode:'open'});
             root.innerHTML = `<style>
-              :host{display:block;margin:0 0 14px;direction:ltr;text-align:left;color:#e6f2fa;font:14px/1.5 "Segoe UI",Tahoma,sans-serif}
-              section{background:linear-gradient(115deg,#101d2a,#172f46);border:1px solid #39546b;border-radius:12px;padding:14px 16px}
-              header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-weight:700;font-size:17px}
-              article{margin-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(114px,100%),1fr));gap:6px}
-              div{background:#091a2980;padding:9px 4px;border-radius:7px;text-align:center;font-size:12px;color:#bdcfdd}
-              b{display:block;font-size:17px;color:#8fdfc1;margin-top:3px}
+              :host{display:block;margin:0 0 7px;direction:ltr;text-align:left;color:#e6f2fa;font:14px/1.5 "Segoe UI",Tahoma,sans-serif}
+              section{background:var(--sar-surface,linear-gradient(115deg,#101d2a,#172f46));border:1px solid var(--sar-accent,#39546b);border-radius:var(--sar-round,12px);padding:8px 12px}
+              header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-weight:700;font-size:14px}
+              article{margin-top:5px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(114px,100%),1fr));gap:6px}
+              div{background:#091a2980;padding:5px 3px;border-radius:7px;text-align:center;font-size:12px;color:#bdcfdd}
+              b{display:block;font-size:14px;color:#8fdfc1;margin-top:1px}
             </style><section><header>Estimated Completion Time</header><article></article></section>`;
             if (base) root.querySelector('header')!.textContent = 'Estimated Completion Time (Base Game)';
             const grid = root.querySelector('article')!;

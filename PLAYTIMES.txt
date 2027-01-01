@@ -2,6 +2,9 @@ Source: HowLongToBeat data via b4n4n4p0wer, Video Games Playtime Duration Datase
 https://www.kaggle.com/datasets/b4n4n4p0wer/how-long-to-beat-video-game-playtime-dataset
 Snapshot: 2026-03-27. Data filtered and converted to JSON.
 
+Updated in January 2027 from the game pages of https://howlongtobeat.com with the permission of the site.
+Completion time data provided by HowLongToBeat.com
+
 MIT License
 Copyright (c) b4n4n4p0wer
 
@@ -27,6 +30,7 @@ Steam ID mapping sources (December 2026 snapshot):
 Game Gauntlets via https://github.com/leinstay/steamdb (GPL-3.0)
 https://github.com/jsnli/steamappidlist
 https://github.com/Austrum-lab/steam-appdb
+Wikidata Steam application ID and HowLongToBeat ID pairs (CC0), https://www.wikidata.org (January 2027)
 
 The mapping was filtered and matched with the playtime snapshot by title, platform,
 release year, developer and publisher where available. It includes manual corrections.

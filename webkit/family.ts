@@ -43,12 +43,14 @@ export function markCapsule(a: HTMLAnchorElement, family: Family) {
 
 export function showBanner(family: Family) {
 	const id = appIdOf(location.href);
-	if (!id || !family.has(id) || document.getElementById('sar-family-banner')) return;
+	const existing=document.getElementById('sar-family-banner');
+    if (!id || !family.has(id)) { existing?.remove(); return }
 	const target = document.querySelector('#game_area_purchase, .game_area_purchase_game_wrapper');
 	if (!target) return;
-	const div = document.createElement('div');
+	const div = existing ?? document.createElement('div');
 	div.id = 'sar-family-banner';
 	const owners = family.get(id);
-	div.textContent = 'هذي اللعبة موجودة في الفاملي' + (owners ? ` — عند: ${owners}` : '');
-	target.parentElement!.insertBefore(div, target);
+	const label = 'هذي اللعبة موجودة في الفاملي' + (owners ? ` — عند: ${owners}` : '');
+	if(div.textContent!==label)div.textContent=label;
+    if(!existing)target.parentElement!.insertBefore(div, target);
 }

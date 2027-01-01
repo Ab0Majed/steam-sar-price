@@ -53,7 +53,7 @@ function remaining(ms:number) {
 
 export function salesPanel(box:HTMLElement, fetchSales = getSales) {
     let raw = '', last = -Infinity, timer = 0;
-    box.style.cssText='margin:12px 0;padding:10px 12px;border-radius:8px;background:linear-gradient(115deg,#101d2a,#17344e);border:1px solid #39546b;text-align:right;line-height:1.6';
+    box.style.cssText='margin:5px 0 0;padding:7px 9px;border-radius:8px;background:#08172799;border:1px solid var(--rim,#39546b);color:#edf5fc;text-align:right;font-size:12px;line-height:1.4';
     const draw = () => {
         const now = Date.now();
         const rows = events(raw,now);
@@ -62,7 +62,7 @@ export function salesPanel(box:HTMLElement, fetchSales = getSales) {
         for (const sale of rows) {
             const active = sale.start <= now;
             const item = document.createElement('div');
-            item.style.cssText='margin-top:7px;padding-top:6px;border-top:1px solid #ffffff1c';
+            item.style.cssText='margin-top:4px;padding-top:4px;border-top:1px solid #ffffff1c';
             const title = document.createElement('b');
             title.textContent = sale.label;
             const note = document.createElement('div');

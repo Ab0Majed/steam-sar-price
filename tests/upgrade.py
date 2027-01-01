@@ -22,6 +22,7 @@ def fetch(url,*args):
         hits+=1
         if mode=='missing':return None
         body={'partial':data[:999],'corrupt':'X'+data[1:]}.get(mode,data)
+    elif url.startswith('https://raw.githubusercontent.com/Ab0Majed/steam-playtime-data/'):return None
     else:body=routes[url]
     return lua.table_from(dict(status=200,body=body))
 def write(k,v):
@@ -67,7 +68,7 @@ for mode in ['partial','corrupt','normal']:
     g.pollAlerts()
     if mode!='normal':assert tsv not in files
 assert hits==4 and files[tsv]==data
-assert json.loads(g.getPlaytimes('enshrouded'))[0][2]==48.39
+assert json.loads(g.getPlaytimes('enshrouded'))[0][2]==30.0
 print('Offline, retry, truncated and same-size corrupt files, complete download passed')
 mode='missing'
 g=launch()
@@ -89,3 +90,4 @@ before=hits
 g=launch()
 assert json.loads(g.getPlaytimes('620\tchanged name'))[0][0]==7231 and hits==before
 print('Installment conflict, rename, base label and CRLF checks passed')
+

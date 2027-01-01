@@ -23,6 +23,7 @@ print(len(groups),len(seen))
 
 # Keep the download tag and integrity checks in sync with the packaged snapshot.
 import zlib
+from datetime import datetime,timezone
 backend=Path(__file__).parent/"backend"
 version=json.loads((backend.parent/"plugin.json").read_text(encoding="utf8"))["version"]
 payload=(backend/"playtimes.tsv").read_bytes()
@@ -32,4 +33,10 @@ line=f'local DATA_TAG, DATA_SIZE, SUM_A, SUM_B = "v{version}", {len(payload)}, {
 updated,count=re.subn(r'(?m)^local DATA_TAG, DATA_SIZE, SUM_A, SUM_B = .*$',line,main.read_text(encoding="utf8"))
 if count!=1:
     raise RuntimeError("Cannot update the playtime snapshot metadata.")
+# A changed snapshot gets a new release number, so an older download never replaces it.
+if updated!=main.read_text(encoding="utf8"):
+    stamp=datetime.now(timezone.utc).strftime("%Y%m%d%H")
+    updated,count=re.subn(r'(?m)^local DATA_VERSION = \d+$','local DATA_VERSION = '+stamp,updated)
+    if count!=1:
+        raise RuntimeError("Cannot update the playtime data version.")
 main.write_bytes(updated.encode("utf8"))

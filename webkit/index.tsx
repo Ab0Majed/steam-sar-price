@@ -1,9 +1,11 @@
+import { appearance,copies } from './extras';
+import { startClub } from './club';
 import { startPlaytimes } from './playtimes';
 import { REGIONS } from './currencies';
 import { callable } from '@steambrew/webkit';
-import { startDeal, historySettings } from './deal';
+import { startDeal } from './deal';
 import { start } from './run';
-import { familyIdOf, loadFamily } from './family';
+import { familyIdOf, loadFamily, showBanner, type Family } from './family';
 import { startAlerts } from './alerts';
 import { startWishlist } from './wishlist';
 import { cleanSettings, countryOf, currencyOf, mountPanel } from './panel';
@@ -19,10 +21,13 @@ const getSettings = callable<[], string>('getSettings');
 const saveSettings = callable<[{ cartPair: boolean; hide: boolean; only: boolean; region: string; to: string }], boolean>('saveSettings');
 
 export default async function WebkitMain() {
+	if (window.top !== window && location.pathname.startsWith('/account/familymanagement')) return;
 	if (window.top !== window && !/steampowered\.com$/.test(location.hostname)) return;
 	if (!document.body) await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
 
 	let onScan = () => {};
+    let shared:Family|undefined
+    const copyNames=new Map<string,string>()
 	const ui = start(() => onScan());
 	let settings = cleanSettings(null);
 	let rates: Rates | null = null;
@@ -65,6 +70,7 @@ export default async function WebkitMain() {
 		});
 
 	if (panel) {
+        appearance(panel.designBox);
 		// The update check may finish after this page loaded, so ask again whenever the panel opens.
 		const refreshUpdate = () =>
 			getUpdate()
@@ -84,13 +90,22 @@ export default async function WebkitMain() {
 		wishChanged = wishlist.settingsChanged;
 		const alerts = startAlerts(() => ({ to: settings.to, cc: countryOf(settings.region) }), panel.showAlerts);
 		if (location.hostname === 'store.steampowered.com') {
-			const showPlaytimes = startPlaytimes();
+			const scanCopies=copies(id=>!!shared?.has(id),(id,names)=>{
+                copyNames.set(id,names)
+                if(!shared?.has(id))return
+                shared.set(id,names)
+                showBanner(shared)
+                deal?.updateOwners(id)
+            });
+            const club = startClub(panel.clubBox,()=>({cc:countryOf(settings.region),to:settings.to}));
+            wishChanged=()=>{wishlist.settingsChanged();club.changed()};
+            const showPlaytimes = startPlaytimes();
             deal = startDeal(() => ({cc:countryOf(settings.region),to:settings.to,rates}), alerts.preset);
-			historySettings(panel.historyBox,deal.refresh);
 			onScan = () => {
 				deal?.mount();
                 showPlaytimes();
 				alerts.mount();
+                club.mount();scanCopies();
 				// One game can appear in several places on a page; count it once.
 				const ids = Array.from(document.querySelectorAll('[data-sar-card]'), (c) => familyIdOf(c));
 				panel.showHidden(new Set(ids.filter(Boolean)).size);
@@ -104,7 +119,9 @@ export default async function WebkitMain() {
 		try {
 			const family = await loadFamily();
 			if (family) {
-				ui.setFamily(family);
+				shared=family
+                for(const [id,names] of copyNames)if(family.has(id))family.set(id,names)
+                ui.setFamily(family);
 				deal?.setFamily(family);
 				panel?.showFamily(family.size ? `${family.size} لعبة عندهم وما هي عندك` : 'ما فيه ألعاب فاملي في مكتبتك');
 				return;

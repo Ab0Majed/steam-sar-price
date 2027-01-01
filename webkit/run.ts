@@ -57,13 +57,18 @@ export function start(onScan: () => void = () => {}) {
 			showBanner(family);
 			warnInCart(family);
 		}
-		onScan();
 	};
 	const flush = () => {
 		timer = 0;
 		const roots = [...queue];
 		queue.clear();
-		for (const r of roots) if (!roots.some((o) => o !== r && o.contains(r))) scan(r);
+		const batch=new Set(roots);
+        for(const r of roots){
+            let parent=r.parentElement;
+            while(parent&&!batch.has(parent))parent=parent.parentElement;
+            if(!parent)scan(r);
+        }
+        onScan();
 	};
 	const add = (n: Node | null) => {
 		const el = n instanceof Element ? n : n?.parentElement;
@@ -76,7 +81,8 @@ export function start(onScan: () => void = () => {}) {
 		for (const m of list) {
 			if (m.type !== 'childList') add(m.target);
 			else {
-				if (m.removedNodes.length) add(m.target);
+				if (m.removedNodes.length && m.target!==document.body && m.target!==document.documentElement) add(m.target);
+                else if(m.removedNodes.length)timer ||= window.setTimeout(flush,120);
 				m.addedNodes.forEach(add);
 			}
 		}
@@ -91,7 +97,7 @@ export function start(onScan: () => void = () => {}) {
 	return {
 		setHide(on: boolean) { document.documentElement.toggleAttribute('data-sar-hide', on && !inCart); },
 		setRates(r: Rates, from: string, to: string, replace: boolean, cartPair = false) {
-            paired = cartPair ? makeConverter(r, 'INR', 'SAR') : null;
+            paired = cartPair && from !== 'SAR' ? makeConverter(r, from, 'SAR', true) : null;
             only = replace; convert = makeConverter(r, from, to); add(document.body); },
 		setFamily(f: Family) { family = f; add(document.body); },
 	};

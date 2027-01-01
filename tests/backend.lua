@@ -84,6 +84,7 @@ end
 print('Automatic prices, offline cache, disconnect, pinned release, rollback, partial file, opt-out OK')
 
 
+assert(setTrackerHost(''))
 local function observe(amount,cc)
  return priceHistory(string.format('{"id":"7","currency":"USD","cc":"%s","final":%d}',cc or 'us',amount))
 end
@@ -105,3 +106,4 @@ for _,read in ipairs({function()return nil,'error' end,function()end,function()r
  assert(result.low==99 and result.high==99 and not result.manual and not getUpdate().auto)
 end
 print('Default notification, repeated prices, actual drop, region isolation, failed settings OK')
+

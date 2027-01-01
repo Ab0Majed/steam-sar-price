@@ -1,3 +1,4 @@
+import { REGIONS } from './currencies';
 import { dealStyle } from './dealStyle';
 import { grade } from './grade';
 export { grade } from './grade';
@@ -7,64 +8,7 @@ import { parseAmount, format, type Rates } from './prices';
 import { reply } from './reply';
 
 const history = callable<[{data:string}], string>('priceHistory');
-const hasKey = callable<[], boolean>('hasHistoryKey');
-const saveKey = callable<[{key:string}], boolean>('setHistoryKey');
-const getHost = callable<[],string>('getTrackerHost');
-const setHost = callable<[{host:string}],boolean>('setTrackerHost');
 type Low = { high?:number; shared?:{stale?:boolean;low:number;since:number;at:number}; sharedMissing?:boolean; manual?:number; itad?:number; low:number; first:boolean; history?:boolean; unavailable?:boolean };
-
-export function historySettings(box: HTMLElement, changed: () => void) {
-	box.innerHTML = `<summary>سجل الأسعار التاريخي</summary>
-	<p>أسعار الهند تتحدث تلقائيًا. الخيارات أدناه لتغيير المصدر أو فصله.</p>
-	<div id="shared">
-	<input aria-label="عنوان رصد الهند" placeholder="Ab0Majed/steam-sar-data" dir="ltr" autocomplete="off">
-	<button type="button">ربط</button><button type="button">تلقائي</button><button type="button">محلي</button><button type="button">فصل</button>
-	<small role="status"></small></div>
-	<p>مفتاح IsThereAnyDeal اختياري. يُحفظ محليًا ويُرسل للخدمة مع رقم اللعبة ودولة المتجر.</p>
-	<input type="password" autocomplete="off" aria-label="مفتاح IsThereAnyDeal" placeholder="API key">
-	<button type="button">حفظ</button><button type="button">حذف المفتاح</button><small role="status"></small>`;
-	const shared=box.querySelector('#shared')!;
-	const host=shared.querySelector('input')!;
-	const msg=shared.querySelector('small')!;
-	const defaultRepo='Ab0Majed/steam-sar-data';
-	const [connect,auto,local,off]=shared.querySelectorAll('button');
-	const renderHost=(name:string)=>{
-		host.value=name;
-		msg.textContent=name.toLowerCase()===defaultRepo.toLowerCase()?'الرصد التلقائي مفعّل':name?'العنوان محفوظ. تظهر نتيجة الرصد في بطاقة اللعبة.':'الرصد المشترك غير مفعّل';
-	};
-	getHost().then(raw=>renderHost(reply(raw)||'')).catch(()=>msg.textContent='تعذر قراءة الإعدادات');
-	async function link(name:string) {
-		if (reply(await setHost({host:name}).catch(()=>false))!==true) {
-			msg.textContent='تحقق من اسم المستودع أو نطاق Render';
-			return;
-		}
-		renderHost(name);
-		changed();
-	}
-	connect.onclick=()=>void link(host.value.trim().toLowerCase().replace(/^https:\/\//,'').replace(/\/$/,''));
-	auto.onclick=()=>void link(defaultRepo);
-	local.onclick=()=>void link('127.0.0.1:8765');
-	off.onclick=()=>void link('');
-	const field = box.querySelector('input[type=password]') as HTMLInputElement;
-	const [save, remove] = box.querySelectorAll<HTMLButtonElement>(':scope > button');
-	const note = box.querySelector(':scope > small')!;
-	const status = (on:boolean) => {
-		remove.hidden = !on;
-		note.textContent = on ? 'المفتاح محفوظ' : 'لا تحتاج مفتاحًا لرصد الهند';
-	};
-	hasKey().then(raw => status(reply(raw) === true)).catch(() => note.textContent = 'تعذر قراءة الحالة');
-	async function set(key: string) {
-		if (reply(await saveKey({key}).catch(() => false)) !== true) {
-			note.textContent = 'تعذر حفظ المفتاح';
-			return;
-		}
-		field.value = '';
-		status(!!key);
-		changed();
-	}
-	save.onclick = () => field.value.trim() ? void set(field.value.trim()) : void (note.textContent = 'أدخل المفتاح');
-	remove.onclick = () => void set('');
-}
 
 export function readOffer(id:string) {
 	try {
@@ -172,11 +116,11 @@ export function startDeal(where:()=>{cc:string; to:string; rates:Rates|null}, pr
 			if (low.manual != null) note('أدخلت يدويًا '+low.manual/100+' '+currency);
 			if (low.shared) {
 				const date=(t:number)=>new Date(t*1000).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn');
-				note('رصد الهند من '+date(low.shared.since)+' • أقل سعر مرصود '+money(low.shared.low)+' • آخر رصد له '+date(low.shared.at));
+				note('رصد ' + (REGIONS.find(r => r[2] === cc)?.[0] ?? cc.toUpperCase()) + ' من '+date(low.shared.since)+' • أقل سعر مرصود '+money(low.shared.low)+' • آخر رصد له '+date(low.shared.at));
 				if(low.shared.stale) note('تعذر التحديث، نعرض آخر بيانات محفوظة.');
 				if(low.first && low.shared.at===low.shared.since && low.shared.low===final && !low.history && low.manual==null) note('هذا أول رصد، ما فيه مقارنة سابقة.');
 			}
-			if(low.sharedMissing) note('سجل الهند غير متاح حاليًا. بنحاول تلقائيًا مرة ثانية.');
+			if(low.sharedMissing) note('سجل هذا المتجر غير متاح حاليًا.');
 			if (!low.shared && !low.history && low.manual == null) note(low.first ? 'هذا أول سعر مسجّل على جهازك. ما فيه مقارنة سابقة.' : 'المقارنة من زياراتك السابقة للعبة في هذا المتجر.');
 			if (low.itad != null) note('أقل سعر على Steam حسب IsThereAnyDeal ‏'+low.itad/100+' '+currency);
 			if (low.unavailable) note('تعذر جلب السجل التاريخي لهذه العملة. تحقق من المفتاح وتغطية الدولة.');
@@ -228,7 +172,7 @@ export function startDeal(where:()=>{cc:string; to:string; rates:Rates|null}, pr
 			clear.onclick = () => void refresh(-1);
 			root.querySelector('footer')!.append(details);
 		}
-		if (family?.has(id)) note('متوفرة في الفاملي'+(family.get(id) ? ' عند '+family.get(id) : ''),'family');
+		if (family?.has(id)) note(familyText(id),'family');
 		if (chosen !== cc) note('دولة المتجر مختلفة عن الإعدادات. طابقها لتفعيل التنبيه.');
 		else if (low && ratio && low.low > 0 && final > low.low) {
 			const button = document.createElement('button');
@@ -253,7 +197,14 @@ export function startDeal(where:()=>{cc:string; to:string; rates:Rates|null}, pr
 	function mount() {
 		const id = appIdOf(location.href);
 		const target = document.querySelector('#game_area_purchase');
-		if (!id || !target || (host?.isConnected && id === offer?.id)) return;
+		if (!id || !target) return;
+        if (host?.isConnected && id === offer?.id) {
+            const actual = JSON.parse(document.querySelector('#application_config')?.getAttribute('data-config') || '{}').COUNTRY?.toLowerCase();
+            if (actual === offer?.cc) return;
+            host.remove();
+            offer = undefined;
+            generation++;
+        }
 		const next = readOffer(id);
 		if (!next) return;
 		host?.remove();
@@ -266,7 +217,7 @@ export function startDeal(where:()=>{cc:string; to:string; rates:Rates|null}, pr
 	}
 	function refreshVisible() {
         if (!offer || !host?.isConnected || document.hidden || pending || Date.now() < nextCheck
-            || offer.cc !== 'in' || offer.currency !== 'INR' || offer.id !== appIdOf(location.href)
+            || offer.id !== appIdOf(location.href)
             || host.shadowRoot?.querySelector('details[open]')) return;
         const updated = readOffer(offer.id);
         if (!updated) return;
@@ -277,5 +228,14 @@ export function startDeal(where:()=>{cc:string; to:string; rates:Rates|null}, pr
         document.addEventListener('visibilitychange',refreshVisible);
         window.setInterval(refreshVisible,60000);
     }
-    return {mount,draw,refresh,setFamily(f:Family){family=f;draw();}};
+    function familyText(id:string){
+        const names=family?.get(id)
+        return 'متوفرة في الفاملي'+(names?' عند '+names:'')
+    }
+    function updateOwners(id:string){
+        if(offer?.id!==id)return
+        const el=host?.shadowRoot?.querySelector('aside .family')
+        if(el)el.textContent=familyText(id)
+    }
+    return {mount,draw,refresh,updateOwners,setFamily(f:Family){family=f;draw();}};
 }

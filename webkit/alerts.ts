@@ -16,13 +16,13 @@ const deleteAlert = callable<[{ id: string }], boolean>('deleteAlert');
 const testAlert = callable<[{ data: string }], boolean>('testAlert');
 
 const CSS = `
-:host{all:initial;display:block;margin:0 0 14px}
+:host{all:initial;display:block;margin:0 0 7px}
 *{box-sizing:border-box;font-family:"Motiva Sans","Segoe UI",Tahoma,sans-serif}
-.box{display:flex;flex-wrap:wrap;align-items:center;gap:9px;padding:10px 14px;border-radius:4px;background:#16202d;color:#dfe6ec;font-size:14px;direction:rtl}
+.box{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;border-radius:4px;background:var(--sar-base,#16202d);box-shadow:inset 0 0 0 1px var(--sar-tone,#ffffff18);color:var(--sar-ink,#dfe6ec);font-size:14px;direction:rtl}
 .box.on{border-right:3px solid #1a7f5a}
-select{padding:7px 9px;border:1px solid #ffffff2b;border-radius:4px;background:#0e141b;color:#fff;font-size:14px}
-input{width:76px;padding:7px 9px;border:1px solid #ffffff2b;border-radius:4px;background:#0e141b;color:#fff;font-size:14px;text-align:center}
-button{padding:7px 13px;border:0;border-radius:4px;background:#2a475e;color:#e6f3fb;font-size:13px;font-weight:600;cursor:pointer}
+select{padding:5px 7px;border:1px solid #ffffff2b;border-radius:4px;background:#0e141b;color:#fff;font-size:14px}
+input{width:76px;padding:5px 7px;border:1px solid #ffffff2b;border-radius:4px;background:#0e141b;color:#fff;font-size:14px;text-align:center}
+button{padding:6px 10px;border:0;border-radius:4px;background:var(--sar-tone,#2a475e);color:var(--sar-button-text,#e6f3fb);font-size:13px;font-weight:600;cursor:pointer}
 button.main{background:#1a7f5a;color:#fff}
 button:hover{filter:brightness(1.18)}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #66c0f4;outline-offset:1px}

@@ -5,7 +5,7 @@ local cjson      = require("json") -- for encode only; see "Reading JSON"
 local fs         = require("fs")
 local utils      = require("utils")
 
-local VERSION = "3.0.1" -- keep in step with plugin.json and installer/setup.iss
+local VERSION = "4.0.0" -- keep in step with plugin.json and installer/setup.iss
 local REPO = "Ab0Majed/steam-sar-price"
 
 -- Reading JSON -------------------------------------------------------------------------------------
@@ -211,6 +211,53 @@ function saveSettings(cartPair, hide, only, region, to)
     return true
 end
 
+local club = { url = "https://gcrlioqkhlbhbnsceqiu.supabase.co", key = "sb_publishable_gZkvtV7YKHtDW_ypYk0RNw_WzvbLMrS" }
+-- Local bridge between Steam desktop and store. No lender data goes to Supabase.
+local desk={pending={}, ready={}, seq=0, notices={}}
+local function sweepDesk()
+    local now=os.time()
+    for key,v in pairs(desk.ready) do if now>v.untilAt then desk.ready[key]=nil end end
+    for i=#desk.pending,1,-1 do if now>desk.pending[i].untilAt then table.remove(desk.pending,i) end end
+end
+---@ffi
+---@param data string
+---@return string
+function sarDesktop(data)
+    local p=decode(data)
+    if not p then return "{}" end
+    if p.op=="notify" then
+        if type(p.enabled)=="boolean" then
+            millennium.config.set("sarLibraryAlerts",p.enabled)
+            if not p.enabled then desk.notices={} end
+        end
+        return cjson.encode({enabled=millennium.config.get("sarLibraryAlerts")==true})
+    end
+    if p.op=="theme" then return millennium.config.get("sarAppearance") or "{}" end
+    if p.op=="save" and type(p.value)=="string" and #p.value<700 and decode(p.value) then
+        millennium.config.set("sarAppearance",p.value)
+        return '{"ok":true}'
+    end
+    sweepDesk()
+    if p.op=="tick" then
+        local job=table.remove(desk.pending,1)
+        return cjson.encode({job=job,theme=millennium.config.get("sarAppearance") or "{}"})
+    end
+    if p.op=="return" and type(p.key)=="string" and type(p.value)=="string" and #p.value<500000 then
+        if desk.ready[p.key] then desk.ready[p.key].value=p.value end
+    elseif p.op=="read" then
+        local v=desk.ready[p.key]
+        if v and v.value then desk.ready[p.key]=nil;return v.value end
+    elseif p.op=="query" and type(p.app)=="string" and p.app:match("^%d+$") and #p.app<=10 and #desk.pending<8 then
+        desk.seq=desk.seq+1
+        local key=tostring(desk.seq)
+        local choice=type(p.choice)=="string" and #p.choice<80 and p.choice or nil
+        desk.ready[key]={untilAt=os.time()+25}
+        desk.pending[#desk.pending+1]={app=p.app,choice=choice,key=key,untilAt=os.time()+15}
+        return cjson.encode({key=key})
+    end
+    return "{}"
+end
+
 local family = nil -- JSON string from the Steam client's library: {"total":n,"apps":{"appid":"owner"}}
 
 ---@ffi
@@ -222,6 +269,25 @@ function setFamily(data)
     local count = 0
     for _ in pairs(list.apps) do count = count + 1 end
     logger:info(string.format("family list: %d shared games out of %d in the library", count, tonumber(list.total) or 0))
+    local account=type(list.account)=="string" and list.account:match("^%d+$") or nil
+    if club.account~=account then club.next=0;desk.notices={} end
+    local old=decode(family or millennium.config.get("family"))
+    if account and old and old.account==account and type(old.apps)=="table" and type(list.titles)=="table"
+        and millennium.config.get("sarLibraryAlerts")==true then
+        local first,n=nil,0
+        for id,title in pairs(list.titles) do
+            if type(id)=="string" and id:match("^%d+$") and type(title)=="string" and old.apps[id]==nil then
+                n=n+1
+                if not first then first={id=id,name=title,club="لعبة جديدة في الفاملي",to="SAR"} end
+            end
+        end
+        if first then
+            if n>1 then first.club="ألعاب جديدة في الفاملي · "..n end
+            desk.notices[1]=first
+        end
+    end
+    club.steam=type(list.steam)=="table" and list.steam or nil
+    club.account,club.library=account,list.apps
     family = data
     millennium.config.set("family", data) -- so badges show at once after the next start
     return true
@@ -321,9 +387,10 @@ end
 
 -- The public price repository only supplies data. Plugin code always comes from REPO.
 local PRICE_REPO = "Ab0Majed/steam-sar-data"
-local function trackerBase(host)
+local regionCurrencies = {["in"]="INR", ["sa"]="SAR", ["ae"]="AED", ["kw"]="KWD", ["qa"]="QAR", ["tr"]="USD", ["ar"]="USD", ["eg"]="USD", ["us"]="USD", ["de"]="EUR", ["gb"]="GBP", ["ua"]="UAH", ["kz"]="KZT", ["ru"]="RUB", ["br"]="BRL", ["cn"]="CNY", ["jp"]="JPY", ["kr"]="KRW", ["id"]="IDR", ["my"]="MYR", ["ph"]="PHP", ["sg"]="SGD", ["th"]="THB", ["vn"]="VND", ["hk"]="HKD", ["tw"]="TWD", ["pl"]="PLN", ["ch"]="CHF", ["no"]="NOK", ["ca"]="CAD", ["au"]="AUD", ["nz"]="NZD", ["mx"]="MXN", ["cl"]="CLP", ["co"]="COP", ["pe"]="PEN", ["uy"]="UYU", ["cr"]="CRC", ["za"]="ZAR"}
+local function trackerBase(host,cc)
     if type(host)=="string" and #host<=130 and host:match("^[%w%-]+/[%w_%.%-]+$") and not host:match("/%.") then
-        return "https://raw.githubusercontent.com/" .. host .. "/main/india/v1/"
+        return "https://raw.githubusercontent.com/" .. host .. "/main/" .. ((not cc or cc=="in") and "india" or cc) .. "/v1/"
     end
     if host == "127.0.0.1:8765"  then return "http://" .. host end
     if type(host) == "string" and #host <= 76 and host:match("^[a-z0-9][a-z0-9%-]*%.onrender%.com$") then
@@ -351,23 +418,24 @@ function setTrackerHost(host)
     return true
 end
 
-local function sharedPrice(id)
-    local base = trackerBase(getTrackerHost())
+local function sharedPrice(id,cc,currency)
+    local cacheKey=cc.."_"..currency.."_"..id
+    local base = trackerBase(getTrackerHost(),cc)
     if not base then return end
     local t = os.time()
-    local cached = sharedCache[id]
+    local cached = sharedCache[cacheKey]
     if cached and cached.expires > t then return cached.value end
     local github = base:find("https://raw.githubusercontent.com/",1,true)==1
-    local endpoint = github and (base .. tostring(tonumber(id)%256) .. ".json") or (base .. "/api/in/" .. id)
+    local endpoint = github and (base .. tostring(tonumber(id)%256) .. ".json") or (base .. "/api/" .. cc .. "/" .. id)
     local res = http.get(endpoint,{timeout=4})
-    if base ~= trackerBase(getTrackerHost()) then return end
+    if base ~= trackerBase(getTrackerHost(),cc) then return end
     local data = res and res.status == 200 and decode(res.body)
     if github and data then
         local row = table_or(data[id],{})
-        data = {id=id,cc="in",currency="INR",low=row[1],first_seen=row[2],low_at=row[3]}
+        data = {id=id,cc=cc,currency=currency,low=row[1],first_seen=row[2],low_at=row[3]}
     end
     local value
-    if data and tostring(data.id)==id and data.cc=="in" and data.currency=="INR"
+    if data and tostring(data.id)==id and data.cc==cc and data.currency==currency
         and type(data.low)=="number" and data.low>0 and data.low<1e12
         and type(data.first_seen)=="number" and type(data.low_at)=="number"
         and data.first_seen>0 and data.first_seen<=data.low_at and data.low_at<=t+3600 then
@@ -375,7 +443,7 @@ local function sharedPrice(id)
     end
     local fresh = value ~= nil
     if getTrackerHost() == PRICE_REPO then
-        local k = "india_v1_" .. id
+        local k = cc=="in" and ("india_v1_" .. id) or ("regional_v1_" .. cacheKey)
         if fresh then
             millennium.config.set(k,cjson.encode(value))
         elseif not data then
@@ -388,7 +456,7 @@ local function sharedPrice(id)
             end
         end
     end
-    sharedCache[id] = {value=value,expires=t+(fresh and 1800 or 120)}
+    sharedCache[cacheKey] = {value=value,expires=t+(fresh and 1800 or 120)}
     return value
 end
 
@@ -425,8 +493,8 @@ function priceHistory(data)
         out.manual = manual
         out.low = math.min(low, manual)
     end
-    if p.cc == "in" and p.currency == "INR" and getTrackerHost() ~= "" then
-        out.shared = sharedPrice(p.id)
+    if regionCurrencies[p.cc] == p.currency and getTrackerHost() ~= "" then
+        out.shared = sharedPrice(p.id,p.cc,p.currency)
         if out.shared then
             out.low = math.min(out.low,out.shared.low)
             out.high = math.max(out.high,out.shared.low)
@@ -460,6 +528,172 @@ local RETRY_AFTER = 5 * 60
 local alerts = nil
 local next_check = 0
 local queue = {} -- notifications waiting for the Steam client to show them
+
+local function clubError(code) return cjson.encode({error=code}) end
+local function clubConfig()
+    if not club.account then return nil end
+    local saved=decode(millennium.config.get("club_"..club.account)) or {}
+    if saved.automatic then
+        local roster=club.steam and (club.steam.group..":"..table.concat(club.steam.roster,","))
+        if roster~=saved.roster then saved.roster=roster;saved.seen=nil;saved.prices=nil end
+    end
+    return saved
+end
+local function clubSave(s)
+    millennium.config.set("club_"..club.account,cjson.encode(s))
+end
+local function clubCall(s,p)
+    if club.url=="" or club.key=="" then return nil,"setup" end
+    if not s.token and p.op~="connect" and p.op~="join" and p.op~="create" then return nil,"session" end
+    local method="sar_family_v1"
+    if s.automatic then
+        if not club.steam and p.op~="leave" then return nil,"roster" end
+        method="sar_family_auto"
+        p.account=club.account
+        if club.steam then
+            p.group,p.roster,p.name=club.steam.group,club.steam.roster,club.steam.name
+        end
+    end
+    p.token=s.token
+    -- Millennium 3.10.0's post wrapper leaves the payload in slot 2.
+    -- Call request directly so method, data and headers all reach the HTTP host.
+    local response=http.request(club.url.."/rest/v1/rpc/"..method,{
+        method="POST",data=cjson.encode({p=p}),timeout=15,follow_redirects=false,
+        headers={apikey=club.key,["Content-Type"]="application/json",Accept="application/json"}
+    })
+    if not response or response.status~=200 then
+        local status=tonumber(response and response.status) or 0
+        logger:warn("Family RPC failed (HTTP "..tostring(status)..")")
+        return nil,"http"..tostring(status)
+    end
+    local board=decode(response.body)
+    if not board or board.error then return nil,(board and board.error) or "response" end
+    if not board.left and (not board.me or type(board.games)~="table") then return nil,"response" end
+    return board
+end
+
+local function clubSync(s,p,background)
+    local account,steam=club.account,club.steam
+    local board,err=clubCall(s,p)
+    if account~=club.account or (s.automatic and steam~=club.steam) then return clubError("loading") end
+    if err then
+        if err=="session" then
+            if s.automatic then clubSave(decode(millennium.config.get("sarManual_"..account)) or {}) else clubSave({}) end
+        end
+        return clubError(err)
+    end
+    if board.left then
+        if s.automatic then clubSave(decode(millennium.config.get("sarManual_"..account)) or {})
+        else clubSave({}) end
+        return '{"left":true}' end
+    if board.token then
+        s.token=board.token
+        board.token=nil
+        s.enabled=true
+        clubSave(s)
+    end
+    local seen,ids,finished,active={}, {},nil,{}
+    local live=club.library or {}
+    for _,game in ipairs(board.games) do
+        local id=game.app
+        if type(id)=="string" and id:match("^%d+$") and not game.completed then
+            if live[id]~=nil and not finished then finished=id end
+            ids[#ids+1]=id
+            for _,v in ipairs(game.votes) do
+                local k=id..":"..v.id
+                seen[k]=v.at
+                if v.id~=board.me and s.seen and s.seen[k]~=v.at then
+                    queue[#queue+1]={id=id,name=game.title,club=v.name.." يبيها للفاملي",to=s.to}
+                end
+            end
+        end
+    end
+    for _,id in ipairs(ids) do active[id]=true end
+    for id in pairs(s.prices or {}) do if not active[id] then s.prices[id]=nil end end
+    s.seen=seen
+    if background and finished then
+        local updated=clubCall(s,{op="done",app=finished,scope=board.scope})
+        if updated then board=updated end
+    end
+    if #ids>0 and s.cc and (os.time()>=(s.nextPrice or 0) or p.op=="vote") then
+        local prices=fetch_prices(s.cc,ids)
+        if account~=club.account or (s.automatic and steam~=club.steam) then return clubError("loading") end
+        s.nextPrice=os.time()+(prices and 1800 or 300)
+        if prices then
+            local rates=rates_table()
+            s.prices=s.prices or {}
+            for _,game in ipairs(board.games) do
+                local id=game.app
+                local info=prices[id]
+                if info and not game.completed then
+                    local before=s.prices[id]
+                    local value=convert(info,s.to,rates)
+                    if s.alerts~=false and info.off>0 and (not before or info.off>before.off) then
+                        queue[#queue+1]={id=id,name=game.title,club="تخفيض على طلب للفاملي",to=s.to,price=value,off=info.off}
+                    end
+                    s.prices[id]={off=info.off,value=value}
+                elseif info==false then s.prices[id]=nil end
+            end
+        end
+    end
+    if account~=club.account or (s.automatic and steam~=club.steam) then return clubError("loading") end
+    board.prices=s.prices or {}
+    board.alerts=s.alerts~=false
+    board.to=s.to
+    board.enabled=true
+    clubSave(s)
+    if background or not club.next or club.next<=os.time() then club.next=os.time()+(finished and 15 or 120) end
+    return cjson.encode(board)
+end
+
+---@ffi
+---@param data string
+---@return string
+function familyRequests(data)
+    local p=decode(data)
+    if not p or type(p.op)~="string" then return clubError("invalid") end
+    local s=clubConfig()
+    if not s then return clubError("loading") end
+    if p.op=="done" and type(p.app)~="string" then return clubError("invalid") end
+    if club.busy then return clubError("busy") end
+    if p.op=="status" then
+        return cjson.encode({enabled=s.enabled==true,joined=s.token~=nil,configured=club.url~="",steam=club.steam~=nil,automatic=s.automatic==true,auth=club.url.."/functions/v1/steam-family"})
+    end
+    if p.op=="ready" then
+        local r=http.request(club.url.."/functions/v1/steam-family?ready=1",{method="GET",timeout=6,follow_redirects=false})
+        return cjson.encode({ready=r and r.status==200 and r.body=="ready" or false})
+    end
+    if p.op=="connect" then
+        if s.automatic or not club.steam or type(p.verifier)~="string" or #p.verifier~=64 or type(p.code)~="string" or #p.code~=36 then return clubError("verify") end
+        millennium.config.set("sarManual_"..club.account,cjson.encode(s))
+        s={automatic=true}
+    end
+    if p.op=="disconnect" and s.automatic then s.enabled=true;p.op="leave" end
+    if p.op=="pause" then s.enabled=false; clubSave(s); return '{"paused":true}' end
+    if p.op=="resume" then s.enabled=true;p.op="list" end
+    if not s.token and p.op~="connect" and p.op~="join" and p.op~="create" then return clubError("session") end
+    if s.token and (not s.enabled or p.op=="join" or p.op=="create") then return clubError("invalid") end
+    if p.op=="alerts" then s.alerts=p.alerts==true;p.op="list" end
+    if type(p.cc)=="string" and p.cc:match("^%l%l$") and type(p.to)=="string" and p.to:match("^%u%u%u$") then
+        if s.cc~=p.cc or s.to~=p.to then s.prices=nil;s.nextPrice=0 end
+        s.cc,s.to=p.cc,p.to
+    end
+    club.busy=true
+    local result=clubSync(s,{op=p.op,scope=p.scope,app=p.app,title=p.title,note=p.note,code=p.code,verifier=p.verifier,name=p.name,member=p.member},false)
+    club.busy=false
+    return result
+end
+local function pollClub(now)
+    if club.busy or not club.account or now<(club.next or 0) then return end
+    club.next=now+120
+    local s=clubConfig()
+    if s and s.enabled and s.token then
+        club.busy=true
+        clubSync(s,{op="list"},true)
+        club.busy=false
+    end
+end
+
 
 local function load_alerts()
     if alerts then return alerts end
@@ -959,19 +1193,21 @@ end
 
 -- The 2.6.4 updater only installs the four core files. Manage data separately.
 -- Keep the snapshot tag pinned until build_index.py generates a new snapshot.
-local DATA_TAG, DATA_SIZE, SUM_A, SUM_B = "v3.0.1", 5048758, 51092, 9570
+local DATA_TAG, DATA_SIZE, SUM_A, SUM_B = "v4.0.0", 5668299, 6622, 26090
+-- Release number of the packaged snapshot (UTC year, month, day, hour). Set by build_index.py.
+local DATA_VERSION = 2027010104
 local playtimes, pendingData
 local retryDataAt, loadingData = 0, false
 
 -- Detect incomplete downloads and accidental corruption before replacing data.
-local function validData(raw)
-    if type(raw) ~= "string" or #raw ~= DATA_SIZE then return false end
+local function validData(raw, size, sumA, sumB)
+    if type(raw) ~= "string" or #raw ~= (size or DATA_SIZE) then return false end
     local a, b, byte = 1, 0, string.byte
     for i = 1, #raw do
         a = (a + byte(raw, i)) % 65521
         b = (b + a) % 65521
     end
-    return a == SUM_A and b == SUM_B
+    return a == (sumA or SUM_A) and b == (sumB or SUM_B)
 end
 
 -- Text checkouts can convert the LF snapshot to CRLF.
@@ -982,12 +1218,95 @@ local function canonicalData(raw)
     return raw
 end
 
+-- Completion times are published separately from plugin releases. A downloaded database lives in its
+-- own file, so the packaged snapshot stays available whenever the download is missing or damaged.
+local DATA_REPO = "Ab0Majed/steam-playtime-data"
+local DATA_SCHEMA = 1
+local DATA_LIMIT = 32 * 1024 * 1024
+local DATA_CHECK_EVERY, DATA_RETRY = 24 * 60 * 60, 6 * 60 * 60
+local nextDataCheck = os.time() + 600 -- never during Steam startup
+
+local function wholeNumber(value, low, high)
+    return type(value) == "number" and value >= low and value <= high and value % 1 == 0
+end
+
+local function dataInfo(text)
+    if type(text) ~= "string" or #text > 20000 then return nil end
+    local info = decode(text)
+    if type(info) ~= "table" or info.schema ~= DATA_SCHEMA
+        or not wholeNumber(info.version, 2026010100, 2999123123)
+        or not wholeNumber(info.size, 1000, DATA_LIMIT)
+        or not wholeNumber(info.sum_a, 0, 65520) or not wholeNumber(info.sum_b, 0, 65520) then
+        return nil
+    end
+    return info
+end
+
+-- The title section comes first and the Steam section last, and every line is complete.
+local function wholeIndex(raw)
+    return raw:sub(-1) == "\n" and raw:sub(1, 7) ~= "@steam:" and raw:find("\n@steam:%d+\t%a+:[%d%-]+\n$") ~= nil
+end
+
+local function livePath()
+    local folder = utils.get_backend_path()
+    if type(folder) ~= "string" or folder == "" then return nil end
+    return folder .. "/playtimes-live.tsv"
+end
+
+local function savedInfo()
+    local info = dataInfo(millennium.config.get("playtimeData"))
+    if info and info.version > DATA_VERSION then return info end
+    return nil
+end
+
+--- Returns true when the check finished, whether or not there was something new.
+local function updateData()
+    local info = dataInfo(get("https://raw.githubusercontent.com/" .. DATA_REPO .. "/main/manifest.json"))
+    if not info then return false end
+    local saved = savedInfo()
+    if info.version <= (saved and saved.version or DATA_VERSION) then return true end
+    if type(info.minimum_plugin) ~= "string" or not info.minimum_plugin:match("^%d+%.%d+%.%d+$")
+        or is_newer(info.minimum_plugin, VERSION) then
+        return true
+    end
+    -- Only a fixed revision of the data repository is accepted as the source.
+    local revision = type(info.url) == "string"
+        and info.url:match("^https://raw%.githubusercontent%.com/Ab0Majed/steam%-playtime%-data/(%x+)/playtimes%.tsv$")
+    if not revision or #revision ~= 40 then return false end
+    local path = livePath()
+    if not path then return false end
+    local response = http.get(info.url, { timeout = 60, headers = { ["User-Agent"] = "steam-sar-price/" .. VERSION } })
+    local raw = response and response.status == 200 and response.body
+    if not validData(raw, info.size, info.sum_a, info.sum_b) or not wholeIndex(raw) then
+        logger:warn("Playtime update rejected. The current database stays in use.")
+        return false
+    end
+    local old = utils.read_file(path)
+    if not utils.write_file(path, raw) or utils.read_file(path) ~= raw then
+        if type(old) == "string" then utils.write_file(path, old) end
+        logger:warn("Playtime update could not be saved. The current database stays in use.")
+        return false
+    end
+    millennium.config.set("playtimeData", string.format('{"schema":%d,"version":%.0f,"size":%.0f,"sum_a":%.0f,"sum_b":%.0f}',
+        DATA_SCHEMA, info.version, info.size, info.sum_a, info.sum_b))
+    playtimes, pendingData = nil, raw -- the next lookup reads the new records
+    logger:info("Playtime database updated")
+    return true
+end
+
 local function ensureData()
     if playtimes or pendingData or loadingData or os.time() < retryDataAt then return end
     local folder = utils.get_backend_path()
     if type(folder) ~= "string" or folder == "" then return end
     loadingData = true
     retryDataAt = os.time() + 300
+    local saved = savedInfo()
+    local live = saved and utils.read_file(folder .. "/playtimes-live.tsv")
+    if saved and validData(live, saved.size, saved.sum_a, saved.sum_b) and wholeIndex(live) then
+        pendingData = live
+        loadingData = false
+        return
+    end
     local path = folder .. "/playtimes.tsv"
     local old = utils.read_file(path)
     local localData = canonicalData(old)
@@ -1016,6 +1335,8 @@ end
 ---@return string
 function pollAlerts()
     local now = os.time()
+    if desk.notices[1] then queue[#queue+1]=desk.notices[1];desk.notices={} end
+    pollClub(now)
     if now >= next_check then
         next_check = now + CHECK_EVERY
         if not check_alerts() then
@@ -1033,7 +1354,13 @@ function pollAlerts()
             if try_install(true) ~= "" then next_update_check = now + 60 * 60 end
         end
     end
-    if #queue == 0 and installed == "" and not installing then ensureData() end
+    if #queue == 0 and installed == "" and not installing then
+        ensureData()
+        if now >= nextDataCheck then
+            nextDataCheck = now + DATA_RETRY
+            if updateData() then nextDataCheck = now + DATA_CHECK_EVERY end
+        end
+    end
     if #queue == 0 then return "" end
     local out = cjson.encode(queue)
     queue = {}
@@ -1148,7 +1475,14 @@ function getPlaytimes(title)
         end
     end
     local app, name = title:match("^(%d+)\t(.*)$")
-    if app then return playtimes["@steam:" .. app] or playtimes[name] or "[]" end
+    if app then
+        -- An empty review row is final. Its title is known to be ambiguous.
+        local known = playtimes["@steam:" .. app]
+        if known then return known end
+        -- Unknown AppID: the page must confirm the release year before it shows a title match.
+        local rows = name:sub(1, 1) ~= "@" and playtimes[name]
+        return rows and '{"title":true,"rows":' .. rows .. '}' or "[]"
+    end
     return playtimes[title] or "[]"
 end
 

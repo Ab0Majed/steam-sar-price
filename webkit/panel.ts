@@ -1,3 +1,4 @@
+import {menuCSS,menuHeader} from './menu'
 import { salesPanel } from './sales';
 import { GIFT_CSS, startGifts } from './gifts';
 import { REGIONS, TARGETS } from './currencies';
@@ -36,6 +37,22 @@ button[aria-pressed=true]{background:#1a7f5a;color:#fff}
 svg{transition:transform .2s}
 button[aria-expanded=true] svg{transform:rotate(180deg)}
 .panel{width:270px;max-height:calc(100vh - 90px);overflow:auto;padding:16px;border:1px solid #ffffff1f;border-radius:8px;background:#1b2838;color:#dfe6ec;box-shadow:0 10px 30px #000a;font-size:13px}
+#club{display:grid;gap:4px;margin:8px 0}
+#club button{width:100%;height:29px;border-radius:6px;background:transparent;color:#b7c8db;font-size:12px}
+#club button.steam-family{height:34px;background:#224358;color:#a2f1df;font-size:14px}
+#club button:hover,#club button:focus-visible{background:#31556b;color:white}
+
+#design{margin:9px 0}#design summary{cursor:pointer;font-size:14px;color:var(--sar-accent,#8fcfff);font-weight:600;padding:9px 0}
+#design button{width:100%;height:auto;background:#26455b;color:white;margin-top:6px;padding:8px;border-radius:5px}
+#design #save{background:var(--sar-accent,#61d6be);color:var(--sar-button-text,#10202c);font-weight:700}
+#design input[type=color]{vertical-align:middle;float:left;width:60px;height:23px;padding:0;border:0}
+#design select{margin-bottom:8px}#design output{display:block;margin-top:6px}
+#p{background:var(--sar-surface,#1b2838);border-radius:var(--sar-round,8px)}
+#b{color:var(--sar-accent,#7ee0b5)}
+#p{scrollbar-color:var(--sar-accent,auto) var(--sar-base,transparent)}
+#p :is(input,select){accent-color:var(--sar-accent,#168365)}
+#p :is(select,button):focus-visible{outline:2px solid var(--sar-accent,#66c0f4)}
+#p #design output{display:block;color:var(--sar-accent,inherit);margin-top:6px}
 .panel[hidden]{display:none}
 ${WISH_CSS}
 ${GIFT_CSS}
@@ -52,7 +69,6 @@ label.check{display:flex;align-items:center;gap:9px;color:#dfe6ec;font-size:14px
 #update .update:hover{background:#22996d}
 #update .update:disabled{opacity:.6;cursor:default}
 #update a{color:#8fd3f5}
-#hist{margin-top:12px;color:#c4d7e6}#hist summary{cursor:pointer}#hist input{width:100%;background:#101822;color:white;padding:6px}#hist button:not([hidden]){display:inline-block;width:auto;height:auto;border-radius:4px;padding:6px;margin:5px}#hist small{display:block}
 .alerts:not(:empty){margin-top:12px;padding-top:11px;border-top:1px solid #ffffff1a;max-height:180px;overflow:auto}
 .alerts b{display:block;margin-bottom:6px;color:#dfe6ec}
 .alerts div{display:flex;align-items:center;gap:8px;padding:3px 0}
@@ -69,14 +85,14 @@ export function mountPanel(settings: Settings, onChange: (s: Settings) => void) 
 	const root = host.attachShadow({ mode: 'open' });
 	const options = (items: [string, string][], selected: string) =>
 		items.map(([v, label]) => `<option value="${v}"${v === selected ? ' selected' : ''}>${label}</option>`).join('');
-	root.innerHTML = `<style>${CSS}</style><div class="wrap">
-<div class="panel" id="p" hidden>
+	root.innerHTML = `<style>${CSS}${menuCSS}</style><div class="wrap">
+<div class="panel sarMenu" id="p" hidden>${menuHeader(false)}<details class="fold" name="sar-main"><summary>العملة والأسعار<b id="currencyPair" dir="ltr"></b></summary>
 <label>دولة حسابك في ستيم<select id="from">${options(REGIONS.map(([n, c]) => [n, `${n} — ${c}`]), settings.region)}</select></label>
 <label>اعرض السعر بعملة<select id="to">${options(Object.entries(TARGETS).map(([c, [n]]) => [c, `${n} — ${c}`]), settings.to)}</select></label>
 <label class="check"><input type="checkbox" id="only"${settings.only ? ' checked' : ''}>اعرض عملتي بس، وأخفِ سعر ستيم</label>
-<label class="check" title="يعرض السعرين في سلة المشتريات فقط، دون تغيير عملة الدفع"><input type="checkbox" id="cartPair"${settings.cartPair ? ' checked' : ''}>السلة فقط · اعرض الروبية ومقابلها بالريال</label>
-<div class="rate" id="rate">جاري جلب سعر الصرف…</div><div class="family" id="family">الفاملي: جاري الجلب…</div><div id="seasons"></div><details id="hist"></details><div class="wish" id="wish"></div><div class="alerts" id="alerts"></div><label class="check" style="margin-top:12px"><input id="autoUpdate" type="checkbox" disabled>تحديث الإضافة تلقائيًا</label><div id="update" hidden><button class="update" id="go"></button><div class="family" id="gonote"></div></div><div class="ver" id="ver"></div></div>
-<div class="bar"><button id="b" aria-expanded="false" aria-controls="p" aria-label="إعدادات تحويل العملة" title="تحويل العملة"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 9 6.5l5 5"/></svg></button><button id="h" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg><i id="n"></i></button></div></div>`;
+<label class="check" title="يعرض السعرين في سلة المشتريات فقط، دون تغيير عملة الدفع"><input type="checkbox" id="cartPair"${settings.cartPair ? ' checked' : ''}><span id="cartLabel"></span></label>
+<div class="rate" id="rate">جاري جلب سعر الصرف…</div></details><div class="family" id="family">الفاملي: جاري الجلب…</div><div id="design"></div><div id="club"></div><details class="fold" name="sar-main"><summary>مواسم التخفيضات</summary><div id="seasons"></div></details><details class="fold" name="sar-main"><summary>الأمنيات والتنبيهات</summary><div class="wish" id="wish"></div><div class="alerts" id="alerts"></div></details><details class="fold" name="sar-main"><summary>التحديثات</summary><label class="check" style="margin-top:12px"><input id="autoUpdate" type="checkbox" disabled>تحديث الإضافة تلقائيًا</label></details><div id="update" hidden><button class="update" id="go"></button><div class="family" id="gonote"></div></div><div class="ver" id="ver"></div></div>
+<div class="bar"><button id="b" aria-expanded="false" aria-controls="p" aria-label="إعدادات سريعة" title="إعدادات سريعة"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 9 6.5l5 5"/></svg></button><button id="h" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg><i id="n"></i></button></div></div>`;
 	const $ = <T extends HTMLElement>(id: string) => root.getElementById(id) as T;
 	const onOpen: (() => void)[] = [salesPanel($("seasons"))];
 	const toggle = (open: boolean) => {
@@ -109,8 +125,15 @@ export function mountPanel(settings: Settings, onChange: (s: Settings) => void) 
 	};
 	const refreshGifts = location.hostname === 'store.steampowered.com'
         ? startGifts(root,()=>countryOf(from.value),()=>toggle(false)) : null;
-    from.onchange = () => {changed();void refreshGifts?.();};
-    to.onchange = only.onchange = cartPair.onchange = changed;
+    const updateCartLabel = () => {
+        const source = currencyOf(from.value);
+        $('currencyPair').textContent=source+' → '+to.value;
+        cartPair.disabled = source === 'SAR';
+        $('cartLabel').textContent = source === 'SAR' ? 'السلة بالريال السعودي' : 'السلة فقط · اعرض ' + source + ' ومقابلها بالريال';
+    };
+    updateCartLabel();
+    from.onchange = () => {updateCartLabel();changed();void refreshGifts?.();};
+    to.onchange=()=>{updateCartLabel();changed()}; only.onchange = cartPair.onchange = changed;
 	document.body.appendChild(host);
 
 	const showFamily = (text: string) => void ($('family').textContent = `الفاملي: ${text}`);
@@ -211,6 +234,6 @@ export function mountPanel(settings: Settings, onChange: (s: Settings) => void) 
 	};
 	openFromNotice();
 	window.addEventListener('hashchange', openFromNotice);
-	return { showRate, showFamily, showAlerts, showHidden, showUpdate, onOpen: (run: () => void) => void onOpen.push(run), isOpen: () => !$('p').hidden, historyBox: $('hist'), wishBox: $('wish') };
+	return { showRate, showFamily, showAlerts, showHidden, showUpdate, onOpen: (run: () => void) => void onOpen.push(run), isOpen: () => !$('p').hidden, designBox:$('design'), clubBox: $('club'), wishBox: $('wish') };
 }
 
