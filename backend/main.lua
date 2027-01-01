@@ -5,7 +5,7 @@ local cjson      = require("json") -- for encode only; see "Reading JSON"
 local fs         = require("fs")
 local utils      = require("utils")
 
-local VERSION = "4.0.0" -- keep in step with plugin.json and installer/setup.iss
+local VERSION = "4.0.1" -- keep in step with plugin.json and installer/setup.iss
 local REPO = "Ab0Majed/steam-sar-price"
 
 -- Reading JSON -------------------------------------------------------------------------------------
@@ -1193,9 +1193,9 @@ end
 
 -- The 2.6.4 updater only installs the four core files. Manage data separately.
 -- Keep the snapshot tag pinned until build_index.py generates a new snapshot.
-local DATA_TAG, DATA_SIZE, SUM_A, SUM_B = "v4.0.0", 5668299, 6622, 26090
+local DATA_TAG, DATA_SIZE, SUM_A, SUM_B = "v4.0.1", 5669584, 40496, 50750
 -- Release number of the packaged snapshot (UTC year, month, day, hour). Set by build_index.py.
-local DATA_VERSION = 2027010104
+local DATA_VERSION = 2027010115
 local playtimes, pendingData
 local retryDataAt, loadingData = 0, false
 
@@ -1223,8 +1223,8 @@ end
 local DATA_REPO = "Ab0Majed/steam-playtime-data"
 local DATA_SCHEMA = 1
 local DATA_LIMIT = 32 * 1024 * 1024
-local DATA_CHECK_EVERY, DATA_RETRY = 24 * 60 * 60, 6 * 60 * 60
-local nextDataCheck = os.time() + 600 -- never during Steam startup
+local DATA_CHECK_EVERY, DATA_RETRY = 10 * 60, 5 * 60
+local nextDataCheck = os.time() + 30 -- never during Steam startup
 
 local function wholeNumber(value, low, high)
     return type(value) == "number" and value >= low and value <= high and value % 1 == 0

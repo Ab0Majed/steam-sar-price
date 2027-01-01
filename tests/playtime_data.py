@@ -53,6 +53,8 @@ assert baseline != 9.5
 files['plugin/backend/playtimes.tsv'] = packaged
 g = launch()
 ask = lambda q: json.loads(g.getPlaytimes(q))
+dying = ask('534380\tDying Light 2 Stay Human: Reloaded Edition')
+assert dying['base'] and dying['rows'][0][:6]==[57425,2022,24.4,49.53,102.73,43.59]
 assert ask('12200\tx')[0][0] == 1387 and ask('1174180\tx')[0][0] == 27100 and ask('3321460\tx')[0][0] == 94122
 assert ask('2668510\tx')['base'] and ask('2668510\tx')['rows'][0][0] == 7676
 found = ask('999999999\tportal 2')
@@ -65,13 +67,13 @@ print('Lookup by AppID, base label, review and unverified titles passed')
 publish()
 tick(g)
 assert not any('steam-playtime-data' in u for u in requests), 'no check during startup'
-tick(g, 601)
+tick(g, 31)
 assert hours(g) == 9.5 and files[LIVE] == fresh and files['plugin/backend/playtimes.tsv'] == packaged
 count = len(requests)
 for _ in range(5):
     g.getPlaytimes('620\tportal 2'); tick(g, 60)
 assert not [u for u in requests[count:] if 'playtime-data' in u], 'opening pages does not download'
-tick(g, 86400)
+tick(g, 301)
 assert [u for u in requests[count:] if 'playtime-data' in u] == [ROOT + 'main/manifest.json'], 'unchanged data is not downloaded'
 print('Delayed check, separate file, cache refresh and unchanged version passed')
 
@@ -105,7 +107,7 @@ publish(); fail_write.append(LIVE); files[LIVE] = 'old'
 g = launch(); tick(g, 601)
 assert hours(g) == baseline and files[LIVE] == 'old' and 'playtimeData' not in config
 fail_write.clear()
-tick(g, 6 * 3600 + 1)
+tick(g, 301)
 assert hours(g) == 9.5
 print('Write failure keeps the old database and is retried')
 

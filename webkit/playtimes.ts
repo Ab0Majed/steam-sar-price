@@ -29,32 +29,42 @@ function findTarget() {
 export function startPlaytimes(request = lookup) {
     let last = '', host:HTMLElement|undefined, sequence = 0;
     let lastTarget:Element|null = null;
-    return function mount() {
+    let lastResult = '', timer = 0;
+    // Only re-read the local index. The Lua worker owns network checks.
+    function refresh() {
+        if (!document.hidden && appIdOf(location.href)) mount(true);
+    }
+    document.addEventListener('visibilitychange', refresh);
+    function mount(force = false) {
         const id = appIdOf(location.href);
         const target = host?.isConnected && lastTarget?.isConnected && !document.querySelector('#game_area_purchase')
             ? lastTarget : findTarget();
         const title = keyOf(document.querySelector('#appHubAppName')?.textContent || '');
         const year = document.querySelector('.release_date .date')?.textContent?.match(/\b(?:19|20)\d{2}\b/)?.[0];
         const key = id && target ? JSON.stringify([id,title,year]) : '';
-        if (last === key && lastTarget === target && (!host || host.isConnected)) return;
+        const same = last === key && lastTarget === target && (!host || host.isConnected);
+        if (same && !force) return;
+        window.clearTimeout(timer);
+        if (!same) {
+            host?.remove();
+            host = undefined;
+            lastResult = '';
+        }
         lastTarget = target;
         last = key;
         const token = ++sequence;
-        host?.remove();
-        host = undefined;
         if (!key || !target) return;
         request({title: id + "\t" + title}).then(raw => {
             if (token !== sequence || !target.isConnected || appIdOf(location.href) !== id) return;
             const response = reply<Row[] | {retry?:boolean; base?:boolean; title?:boolean; rows?:Row[]}>(raw);
             const base = !Array.isArray(response) && response?.base;
             const entries = Array.isArray(response) ? response : response?.rows;
-            if (response && !Array.isArray(response) && response.retry) {
-                window.setTimeout(() => {
-                    if (token === sequence) { last = ''; mount(); }
-                }, 30000);
-                return;
-            }
             if (!Array.isArray(entries)) return;
+            const result = JSON.stringify(response);
+            if (result === lastResult) return;
+            lastResult = result;
+            host?.remove();
+            host = undefined;
             // A row found by title alone may be another game with the same name, so the year must agree.
             const byTitle = !Array.isArray(response) && response?.title;
             if (byTitle && document.querySelector('.game_area_dlc_bubble')) return;
@@ -88,8 +98,10 @@ export function startPlaytimes(request = lookup) {
                 grid.append(tile);
             });
             if (grid.childElementCount) { host = card; target.before(card); }
-        }).catch(() => { if (token === sequence) window.setTimeout(() => {
-            if (token === sequence) { last = ''; mount(); }
-        }, 30000); });
-    };
+        }).catch(() => { /* Keep existing hours during a transient RPC failure. */ })
+          .finally(() => {
+              if (token === sequence) timer = window.setTimeout(refresh, 30000);
+          });
+    }
+    return () => mount();
 }

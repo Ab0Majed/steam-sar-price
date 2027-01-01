@@ -3,6 +3,6 @@
   "name": "sar-price",
   "common_name": "SAR Price + Family",
   "description": "يعرض الأسعار بعملتك وساعات التختيم وطلبات الفاملي المشتركة",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "backendType": "lua"
 }
